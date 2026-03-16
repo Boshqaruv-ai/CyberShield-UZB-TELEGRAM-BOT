@@ -527,9 +527,11 @@ async def _get_user_info(target_id: int) -> str:
         admin = cursor.fetchone() is not None
         if target_id == ADMIN_ID:
             admin = True
+        staff_label = "Ha" if staff else "Yo'q"
+        admin_label = "Ha" if admin else "Yo'q"
         lines.append("🔐 Tizimdagi roli:")
-        lines.append(f"  Xodim (staff): {'Ha' if staff else 'Yo\'q'}")
-        lines.append(f"  Admin: {'Ha' if admin else 'Yo\'q'}")
+        lines.append(f"  Xodim (staff): {staff_label}")
+        lines.append(f"  Admin: {admin_label}")
         lines.append("")
         cursor.execute("SELECT COUNT(*) FROM traps WHERE owner_id = ?", (target_id,))
         trap_count = cursor.fetchone()[0]
