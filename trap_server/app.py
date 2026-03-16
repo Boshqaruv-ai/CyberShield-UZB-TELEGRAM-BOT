@@ -430,7 +430,7 @@ async def api_trap_chat_send(request: Request, body: TrapChatSendBody):
 
 @app.get("/api/trap_chat_messages")
 async def api_trap_chat_messages(trap_id: str, after: str | None = None, client_id: str | None = None):
-    """Maxfiy suhbat xabarlarini olish (polling). client_id berilsa — qatnashchi xonaga kirdi, botga 'N kishi' xabari boradi."""
+    """Maxfiy suhbat xabarlarini olish (polling). after bo'lmasa — barcha xabarlar (yangi kirgan ikkinchi kishi ham avvalgi xabarlarni ko'radi). client_id — qatnashchi xonaga kirdi, botga 'N kishi' xabari."""
     if not _valid_trap_identifier(trap_id):
         return JSONResponse({"ok": False, "error": "invalid_trap"}, status_code=400)
     owner_id, resolved_trap_id = get_trap_row(trap_id)
@@ -439,7 +439,7 @@ async def api_trap_chat_messages(trap_id: str, after: str | None = None, client_
     if client_id:
         _trap_chat_participants[resolved_trap_id].add(client_id)
         _notify_participants_if_changed(owner_id, resolved_trap_id, _trap_chat_participants[resolved_trap_id])
-    room = _trap_chat_messages.get(resolved_trap_id, [])
+    room = list(_trap_chat_messages.get(resolved_trap_id, []))
     if after:
         for i, m in enumerate(room):
             if m.get("id") == after:

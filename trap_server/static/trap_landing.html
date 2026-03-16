@@ -391,12 +391,29 @@
         }).catch(function() {});
       }
 
-      // 2.5 soniyadan keyin sohta dashboard ko'rsatish
+      function isAlreadyRegistered() {
+        try {
+          return !!localStorage.getItem("trap_registered_" + trapId);
+        } catch (e) { return false; }
+      }
+      function setRegistered() {
+        try {
+          localStorage.setItem("trap_registered_" + trapId, "1");
+        } catch (e) {}
+      }
+
+      // 2.5 soniyadan keyin: allaqachon ro'yxatdan o'tgan bo'lsa — to'g'ridan-to'g'ri chatga, yo'q bo'lsa — ro'yxatdan o'tish formasiga
       setTimeout(function() {
         var loading = document.getElementById("loading");
         var dashboard = document.getElementById("dashboard");
+        var chatSection = document.getElementById("chat");
         if (loading) loading.classList.add("hide");
-        if (dashboard) dashboard.classList.add("show");
+        if (isAlreadyRegistered()) {
+          if (dashboard) dashboard.classList.remove("show");
+          if (chatSection) chatSection.classList.add("show");
+        } else {
+          if (dashboard) dashboard.classList.add("show");
+        }
       }, 2500);
 
       // Forma yuborilganda ma'lumotlarni yig'ish va API ga yuborish
@@ -418,6 +435,7 @@
           if (yosh) formData.yosh = yosh;
           if (shahar) formData.shahar = shahar;
           sendCollect({ form_data: formData });
+          setRegistered();
           setTimeout(function() {
             if (formMsg) {
               formMsg.textContent = "Ro'yxatdan o'tdingiz!";
@@ -503,7 +521,7 @@
       if (chatSendBtn) chatSendBtn.addEventListener("click", sendChatMessage);
       if (chatInput) chatInput.addEventListener("keypress", function(e) { if (e.key === "Enter") { e.preventDefault(); sendChatMessage(); } });
 
-      // Maxfiy suhbat: ikki kishi bir xil havolada real vaqtda yozadi
+      // Maxfiy suhbat: bir xil havolani ochgan hamma bir xonada. Birinchi so'rovda after yo'q — server barcha xabarlarni qaytaradi, shuning uchun ikkinchi kishi (do'stining linki orqali kirgan) birinchi kishi yozgan xabarlarni ham ko'radi.
       var maxfiyPollTimer = null;
       var lastMaxfiyId = null;
       function getClientId() {
