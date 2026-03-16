@@ -519,7 +519,8 @@ async def cmd_create_trap(message: Message):
         "(«Tanishuvga kirish» — bosilganda tuzoq ochiladi):\n\n"
         f"<a href=\"{short_url}\">Tanishuvga kirish</a>\n\n"
         "Firibgar bosganda IP, Geo va User-Agent sizga yuboriladi.\n\n"
-        "💡 Havolani o'zingiz bosib tekshiring: «Tanishuvga kirish» sahifasi ochilsa va sizga «Yangi firibgar tuzoqqa tushdi!» xabari kelsa — tuzoq ishlayapti. Keyin firibgarga yuboring."
+        "💡 <b>Havolani tekshiring:</b> havolani bosing. Agar «Tanishuvga kirish» sahifasi ochilsa va sizga «Yangi firibgar tuzoqqa tushdi!» xabari kelsa — tuzoq ishlayapti.\n\n"
+        "⚠️ <b>Javob kelmasa:</b> TRAP_BASE_URL shu bot ishlayotgan server manziliga qo'yilgan bo'lishi kerak (Railway da — Generate Domain manzili, masalan cybershield-uz-production.up.railway.app). Boshqa domen (masalan tanishuv.uz) ishlatilsa, u domen Railway loyihangizga yo'naltirilgan bo'lishi kerak, aks holda tuzoq ishlamaydi."
     )
     await message.answer(text, parse_mode="HTML", disable_web_page_preview=True)
 

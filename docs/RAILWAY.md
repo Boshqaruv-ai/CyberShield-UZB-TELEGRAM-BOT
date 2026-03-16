@@ -80,6 +80,8 @@ git push -u origin main
 Shundan keyin `/create_trap` havolasi shunga o‘xshash bo‘ladi:  
 `https://cybershield-uz-production.up.railway.app/meet/xxxxx` — port yo‘q, istalgan qurilma dan ochiladi.
 
+**Muhim:** Agar boshqa domen (masalan `tanishuv.uz`) ishlatmoqchi bo‘lsangiz, `TRAP_BASE_URL=https://tanishuv.uz` qo‘yishingiz mumkin — lekin **tanishuv.uz domeni Railway loyihangizga (Custom Domain) ulangan bo‘lishi kerak**. Aks holda havola boshqa saytni ochadi va bot "Yangi firibgar tuzoqqa tushdi!" xabarini yubormaydi. Javob kelmasa, TRAP_BASE_URL ni Railway domeniga qaytaring.
+
 ---
 
 ## 6. Tekshirish
