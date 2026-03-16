@@ -299,7 +299,10 @@ async def api_trap_collect(request: Request, body: TrapCollectBody):
     if not owner_id or not resolved_trap_id:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
 
-    parts = ["📋 Tuzoqda qo'shimcha ma'lumot:\n", f"Trap: {resolved_trap_id}", f"IP: {ip}"]
+    if body.form_data and any(body.form_data.values()):
+        parts = ["✅ Firibgar ro'yxatdan o'tdi (forma to'ldirdi):\n", f"Trap: {resolved_trap_id}", f"IP: {ip}"]
+    else:
+        parts = ["📋 Tuzoqda qo'shimcha ma'lumot:\n", f"Trap: {resolved_trap_id}", f"IP: {ip}"]
     if body.screen:
         parts.append(f"Ekran: {body.screen}")
     if body.referrer:

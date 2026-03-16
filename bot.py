@@ -20,6 +20,7 @@ from datetime import datetime
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import (
+    BotCommand,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -914,6 +915,18 @@ def _schedule_backup():
     logger.info("Kunlik backup rejalashtirildi (03:00 UTC)")
 
 
+# Chap tomondagi menyu (tezkor tugmalar) — /start va asosiy buyruqlar
+MENU_COMMANDS = [
+    BotCommand(command="start", description="Bosh sahifa"),
+    BotCommand(command="scan_apk", description="APK tahlil"),
+    BotCommand(command="create_trap", description="Tuzoq havola"),
+    BotCommand(command="scan_url", description="URL tekshirish"),
+    BotCommand(command="reports", description="Hisobotlar"),
+    BotCommand(command="stats", description="Statistika"),
+    BotCommand(command="status", description="Status"),
+]
+
+
 async def main():
     if not API_TOKEN or not ADMIN_ID:
         logger.error("API_TOKEN va ADMIN_ID .env da to'ldirilishi shart.")
@@ -921,6 +934,10 @@ async def main():
     init_db()
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     _schedule_backup()
+    try:
+        await bot.set_my_commands(MENU_COMMANDS)
+    except Exception as e:
+        logger.warning("Menyu buyruqlari o'rnatilmadi: %s", e)
     logger.info("Bot ishga tushdi...")
     await dp.start_polling(bot)
 
