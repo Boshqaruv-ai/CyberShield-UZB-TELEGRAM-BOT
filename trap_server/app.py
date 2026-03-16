@@ -116,7 +116,13 @@ def _valid_trap_identifier(identifier: str) -> bool:
 
 
 def _trap_landing_html() -> str:
-    """Firibgar uchun jalb qiladigan tuzoq sahifasi — «Tanishuvga kirish» mavzusi."""
+    """Firibgar uchun sohta sahifa — static/trap_landing.html yoki o'rnatilgan HTML."""
+    static_file = Path(__file__).resolve().parent / "static" / "trap_landing.html"
+    if static_file.is_file():
+        try:
+            return static_file.read_text(encoding="utf-8")
+        except Exception as e:
+            logger.warning("trap_landing.html o'qilmadi: %s", e)
     return """<!DOCTYPE html>
 <html lang="uz">
 <head>

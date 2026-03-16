@@ -71,6 +71,23 @@ def _shorten_trap_url(long_url: str) -> str:
     return long_url
 
 
+def _get_guest_start_text() -> str:
+    """Oddiy foydalanuvchi (staff emas) uchun /start matni."""
+    return (
+        "🛡️ CyberShield UZ — kiberxavfsizlik tizimi.\n\n"
+        "Bu bot maxsus xodimlar uchun. Shubali havola yoki xabar bildirmoqchi bo'lsangiz, "
+        "quyidagi tugmani bosing va havolani yuboring — administratorlar ko'rib chiqadi."
+    )
+
+
+def get_guest_keyboard() -> ReplyKeyboardMarkup:
+    """Oddiy foydalanuvchi uchun klaviatura — faqat shubali havola bildirish."""
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text="📩 Shubali havola bildirish")]],
+        resize_keyboard=True,
+    )
+
+
 def _get_start_status_text() -> str:
     """/start va Bosh sahifa da ko'rsatiladigan qisqa matn: salomlashuv + pastdagi tugmalar + funksiyalar statusi."""
     return (
@@ -232,7 +249,7 @@ dp = Dispatcher()
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     if not is_staff(message.from_user.id):
-        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        await message.answer(_get_guest_start_text(), reply_markup=get_guest_keyboard())
         return
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
@@ -546,6 +563,30 @@ async def cmd_scan_url(message: Message):
 @dp.message(F.text)
 async def handle_scan_url_text(message: Message):
     if not is_staff(message.from_user.id):
+        # Oddiy foydalanuvchi — shubali havola bildirish xizmati
+        text = (message.text or "").strip()
+        if text == "📩 Shubali havola bildirish":
+            await message.answer("Shubali havolani shu yerga yuboring (masalan https://...) — administratorlar ko'rib chiqadi.")
+            return
+        m = URL_REGEX.search(text)
+        if m:
+            url = m.group(0).rstrip(".,;:)")
+            if len(url) <= 500:
+                log_activity(message.from_user.id, "guest_report_url", url[:80])
+                await message.answer("✅ Qabul qilindi. Bildirganingiz uchun rahmat!")
+                if ADMIN_ID:
+                    try:
+                        await bot.send_message(
+                            ADMIN_ID,
+                            f"📩 Oddiy foydalanuvchi shubali havola yubordi:\n"
+                            f"User ID: {message.from_user.id}\n"
+                            f"Havola: {url[:300]}",
+                            disable_web_page_preview=True,
+                        )
+                    except Exception as e:
+                        logger.warning("Admin ga guest report yuborilmadi: %s", e)
+            else:
+                await message.answer("Havola juda uzun.")
         return
     text = (message.text or "").strip()
     m = URL_REGEX.search(text)
