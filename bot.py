@@ -253,22 +253,16 @@ async def cmd_start(message: Message):
     if not is_staff(message.from_user.id):
         await message.answer(_get_guest_start_text(), reply_markup=get_guest_keyboard())
         return
-    if not check_rate_limit(message.from_user.id, "cmd"):
-        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
-        return
-
+    # /start va Bosh sahifa uchun rate limit yo'q — kirish har doim ochiq
     log_activity(message.from_user.id, "cmd_start", "")
     await message.answer(_get_start_status_text(), reply_markup=get_main_keyboard())
 
 
 @dp.message(F.text == _BTN_BOSH)
 async def cmd_bosh_sahifa(message: Message):
-    """Klaviaturadagi «Bosh sahifa» tugmasi — xuddi /start kabi."""
+    """Klaviaturadagi «Bosh sahifa» tugmasi — xuddi /start kabi. Rate limit yo'q."""
     if not is_staff(message.from_user.id):
         await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
-        return
-    if not check_rate_limit(message.from_user.id, "cmd"):
-        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
         return
     log_activity(message.from_user.id, "cmd_bosh_sahifa", "")
     await message.answer(_get_start_status_text(), reply_markup=get_main_keyboard())
