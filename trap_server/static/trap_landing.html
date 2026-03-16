@@ -202,6 +202,8 @@
       line-height: 1.5;
     }
     .security-notice strong { color: #bbf7d0; }
+    .security-notice-fake { background: rgba(148, 163, 184, 0.15); border-color: rgba(148, 163, 184, 0.25); color: #94a3b8; }
+    .security-notice-fake strong { color: #cbd5e1; }
 
     .media-box { margin-top: 0.5rem; padding: 1rem; background: rgba(30, 41, 59, 0.6); border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.15); }
     .media-title { font-size: 0.9rem; color: #94a3b8; margin-bottom: 0.75rem; }
@@ -308,6 +310,7 @@
   <section id="chatThread">
     <div class="chat-thread-inner">
       <div class="chat-thread-back"><a href="#" id="chatThreadBack">← Suhbatlar</a></div>
+      <p class="security-notice security-notice-fake" style="margin-bottom: 0.5rem;"><strong>Sohta suhbat.</strong> Faqat siz ko'rasiz — javoblar avtomatik, boshqa odam yo'q.</p>
       <div class="chat-messages" id="chatMessages">
         <div class="msg them">Salom! Qandaysiz?</div>
         <div class="msg them">Tanishuvimizga xush kelibsiz 😊</div>
@@ -322,7 +325,7 @@
   <section id="chatThreadReal">
     <div class="chat-thread-inner">
       <div class="chat-thread-back"><a href="#" id="chatThreadRealBack">← Suhbatlar</a></div>
-      <p class="security-notice" style="margin-bottom: 0.5rem;"><strong>🔒 Maxfiy suhbat.</strong> Faqat bu havolani bilgan odam xabarlarni ko'radi. Tanigan insoningizga havolani yuboring.</p>
+      <p class="security-notice" style="margin-bottom: 0.5rem;"><strong>🔒 Maxfiy suhbat.</strong> Bu havolani ochgan <strong>barcha odamlar bir xonada</strong> — xabar yozsangiz, havolani ochgan boshqalar ham ko'radi. Faqat 2 kishi bo'lsa — 1-1 suhbat; ko'p bo'lsa — guruh. Havolani faqat tanigan odamingizga yuboring.</p>
       <div class="chat-messages" id="chatMessagesReal"></div>
       <div class="chat-send">
         <input type="text" id="chatInputReal" placeholder="Xabar yozing..." maxlength="500" autocomplete="off">
@@ -518,11 +521,13 @@
         lastMaxfiyId = null;
         if (chatMessagesReal) chatMessagesReal.innerHTML = "";
         function poll() {
-          fetch("/api/trap_chat_messages?trap_id=" + encodeURIComponent(trapId) + (lastMaxfiyId ? "&after=" + encodeURIComponent(lastMaxfiyId) : ""))
+          var cid = getClientId();
+          var url = "/api/trap_chat_messages?trap_id=" + encodeURIComponent(trapId) + "&client_id=" + encodeURIComponent(cid);
+          if (lastMaxfiyId) url += "&after=" + encodeURIComponent(lastMaxfiyId);
+          fetch(url)
             .then(function(r) { return r.json(); })
             .then(function(data) {
               if (!data || !data.messages || !chatMessagesReal) return;
-              var cid = getClientId();
               data.messages.forEach(function(m) {
                 lastMaxfiyId = m.id;
                 var div = document.createElement("div");

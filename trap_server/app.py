@@ -41,8 +41,11 @@ TRAP_RATE_WINDOW = int(os.getenv("TRAP_RATE_LIMIT_WINDOW", "60"))
 
 _trap_hits: dict[str, list[float]] = defaultdict(list)
 
-# Maxfiy suhbat: trap_id bo'yicha xabarlar (ikki kishi bir xil havolada suhbatlashadi)
+# Maxfiy suhbat: trap_id bo'yicha xabarlar (bir xil havolani ochgan hamma bir xonada)
 _trap_chat_messages: dict[str, list[dict]] = defaultdict(list)
+# Xonadagi qatnashchilar (client_id) — botga "N kishi" xabari uchun
+_trap_chat_participants: dict[str, set[str]] = defaultdict(set)
+_trap_chat_participants_notified: dict[str, int] = {}  # trap_id -> oxirgi bildirilgan son
 TRAP_CHAT_MAX = 100
 
 
@@ -384,9 +387,21 @@ class TrapChatSendBody(BaseModel):
     message: str
 
 
+def _notify_participants_if_changed(owner_id: str, resolved_trap_id: str, participants: set[str]) -> None:
+    """Xonadagi kishilar soni o'zgansa botga xabar yuborish."""
+    n = len(participants)
+    last = _trap_chat_participants_notified.get(resolved_trap_id, 0)
+    if n != last and n > 0:
+        _trap_chat_participants_notified[resolved_trap_id] = n
+        if n == 1:
+            send_telegram(owner_id, f"🔒 Maxfiy suhbat (Trap: {resolved_trap_id})\n1 kishi xonada. Havolani yana biriga yuboring — suhbat boshlanadi.")
+        else:
+            send_telegram(owner_id, f"🔒 Maxfiy suhbat (Trap: {resolved_trap_id})\n{n} kishi xonada — suhbat qilishmoqda.")
+
+
 @app.post("/api/trap_chat_send")
 async def api_trap_chat_send(request: Request, body: TrapChatSendBody):
-    """Maxfiy suhbatda xabar yuborish. Bir xil trap_id ga kirgan boshqa foydalanuvchi ko'radi."""
+    """Maxfiy suhbatda xabar yuborish. Bir xil trap_id (havola) ni ochgan hamma bir xonada, xabarni ko'radi."""
     if not body.message or not body.message.strip():
         return JSONResponse({"ok": False, "error": "empty"}, status_code=400)
     if not _valid_trap_identifier(body.trap_id):
@@ -398,6 +413,9 @@ async def api_trap_chat_send(request: Request, body: TrapChatSendBody):
     ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "?")
     if not _check_trap_rate_limit(ip):
         return JSONResponse({"ok": False, "error": "limit"}, status_code=429)
+    # Qatnashchini ro'yxatga olish va botga "N kishi" xabari
+    _trap_chat_participants[resolved_trap_id].add(body.client_id)
+    _notify_participants_if_changed(owner_id, resolved_trap_id, _trap_chat_participants[resolved_trap_id])
     text = body.message.strip()[:2000]
     import uuid as uuid_mod
     msg_id = uuid_mod.uuid4().hex[:12]
@@ -411,13 +429,16 @@ async def api_trap_chat_send(request: Request, body: TrapChatSendBody):
 
 
 @app.get("/api/trap_chat_messages")
-async def api_trap_chat_messages(trap_id: str, after: str | None = None):
-    """Maxfiy suhbat xabarlarini olish (polling). after = oxirgi bilgan message id."""
+async def api_trap_chat_messages(trap_id: str, after: str | None = None, client_id: str | None = None):
+    """Maxfiy suhbat xabarlarini olish (polling). client_id berilsa — qatnashchi xonaga kirdi, botga 'N kishi' xabari boradi."""
     if not _valid_trap_identifier(trap_id):
         return JSONResponse({"ok": False, "error": "invalid_trap"}, status_code=400)
     owner_id, resolved_trap_id = get_trap_row(trap_id)
     if not owner_id or not resolved_trap_id:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if client_id:
+        _trap_chat_participants[resolved_trap_id].add(client_id)
+        _notify_participants_if_changed(owner_id, resolved_trap_id, _trap_chat_participants[resolved_trap_id])
     room = _trap_chat_messages.get(resolved_trap_id, [])
     if after:
         for i, m in enumerate(room):
