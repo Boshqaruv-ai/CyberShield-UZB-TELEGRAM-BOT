@@ -45,7 +45,7 @@ git push -u origin main
    - `ADMIN_ID` — Telegram user ID (raqam)
    - `DATA_DIR` — `/app/data` (ma’lumotlar volume uchun)
    - `TRAP_BASE_URL` — **boshqa qatorga yozmang**; avtomatik public URL ni keyin qo‘shamiz
-   - `WEBAPP_BASE_URL` — WebApp va APK yuklash uchun; deploy dan keyin `https://cybershield-uz-production.up.railway.app` qo‘ying
+   - `WEBAPP_BASE_URL` — WebApp va APK yuklash uchun; deploy dan keyin `https://tanishuvga-kirish-uz.up.railway.app` qo‘ying
    - `TRAP_PATH` — `meet` (ixtiyoriy, tanishuv-style havola)
    - `GROQ_API_KEY` yoki `OPENAI_API_KEY` — URL skanner AI uchun (ixtiyoriy)
 
@@ -73,16 +73,16 @@ git push -u origin main
 ## 5. TRAP_BASE_URL ni public URL ga qo‘yish
 
 1. Deploy tugagach, **Settings** → **Networking** → **Generate Domain** (yoki **Public Networking**).
-2. Berilgan manzilni nusxalang (production domen: `https://cybershield-uz-production.up.railway.app`)
+2. Berilgan manzilni nusxalang (tuzoq va ishonch uchun domen: `https://tanishuvga-kirish-uz.up.railway.app`).
 3. **Variables** ga qo‘shing:
-   - `TRAP_BASE_URL` = `https://cybershield-uz-production.up.railway.app`
-   - `WEBAPP_BASE_URL` = `https://cybershield-uz-production.up.railway.app` (WebApp hisobotlar va `/upload_apk` uchun)
+   - `TRAP_BASE_URL` = `https://tanishuvga-kirish-uz.up.railway.app`
+   - `WEBAPP_BASE_URL` = `https://tanishuvga-kirish-uz.up.railway.app` (WebApp hisobotlar va `/upload_apk` uchun)
 4. **Redeploy** qiling (Variables o‘zgargach deploy qayta ishga tushadi).
 
 Shundan keyin `/create_trap` havolasi shunga o‘xshash bo‘ladi:  
-`https://cybershield-uz-production.up.railway.app/meet/xxxxx` — port yo‘q, istalgan qurilma dan ochiladi.
+`https://tanishuvga-kirish-uz.up.railway.app/meet/xxxxx` — port yo‘q, istalgan qurilma dan ochiladi.
 
-**Muhim:** Agar boshqa domen (masalan `tanishuv.uz`) ishlatmoqchi bo‘lsangiz, `TRAP_BASE_URL=https://tanishuv.uz` qo‘yishingiz mumkin — lekin **tanishuv.uz domeni Railway loyihangizga (Custom Domain) ulangan bo‘lishi kerak**. Aks holda havola boshqa saytni ochadi va bot "Yangi firibgar tuzoqqa tushdi!" xabarini yubormaydi. Javob kelmasa, TRAP_BASE_URL ni Railway domeniga qaytaring.
+**Muhim:** Tuzoq havolasi uchun ishonchli domen — `tanishuvga-kirish-uz.up.railway.app` (Settings → Networking da shu domen ko‘rsatiladi). Agar boshqa domen (masalan `tanishuv.uz`) ishlatmoqchi bo‘lsangiz, `TRAP_BASE_URL=https://tanishuv.uz` qo‘yishingiz mumkin — lekin **o‘sha domen Railway loyihangizga (Custom Domain) ulangan bo‘lishi kerak**. Aks holda tuzoq ishlamaydi. Javob kelmasa, TRAP_BASE_URL ni `https://tanishuvga-kirish-uz.up.railway.app` qilib qo‘ying.
 
 ---
 

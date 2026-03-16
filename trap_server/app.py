@@ -13,7 +13,8 @@ from pathlib import Path
 
 import requests
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
+from pydantic import BaseModel
 
 from services.report_store import save_report
 
@@ -27,6 +28,8 @@ SLUG_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{2,40}$")
 DATA_DIR = Path(os.getenv("DATA_DIR", os.getenv("TRAP_DATA_DIR", "./data")))
 BOT_TOKEN = os.getenv("BOT_TOKEN", os.getenv("API_TOKEN", ""))
 
+# Tuzoq asosiy URL — xabar va alohida link forvard qilish uchun
+TRAP_BASE_URL = (os.getenv("TRAP_BASE_URL", "") or "").rstrip("/")
 # Havola yo'li: /t/ o'rniga /meet/, /profile/ (tanishuv sayti va h.k.)
 TRAP_PATH = (os.getenv("TRAP_PATH", "t") or "t").strip().strip("/") or "t"
 if not re.match(r"^[a-zA-Z0-9_-]+$", TRAP_PATH):
@@ -115,15 +118,16 @@ def _valid_trap_identifier(identifier: str) -> bool:
     return bool(TRAP_ID_PATTERN.match(identifier) or SLUG_PATTERN.match(identifier))
 
 
-def _trap_landing_html() -> str:
-    """Firibgar uchun sohta sahifa — static/trap_landing.html yoki o'rnatilgan HTML."""
+def _trap_landing_html(trap_id: str) -> str:
+    """Firibgar uchun sohta sahifa — static/trap_landing.html yoki o'rnatilgan HTML. trap_id inject qilinadi."""
     static_file = Path(__file__).resolve().parent / "static" / "trap_landing.html"
     if static_file.is_file():
         try:
-            return static_file.read_text(encoding="utf-8")
+            html = static_file.read_text(encoding="utf-8")
+            return html.replace("{{TRAP_ID}}", trap_id).replace("{{TRAP_PATH}}", TRAP_PATH)
         except Exception as e:
             logger.warning("trap_landing.html o'qilmadi: %s", e)
-    return """<!DOCTYPE html>
+    fallback_html = """<!DOCTYPE html>
 <html lang="uz">
 <head>
   <meta charset="UTF-8">
@@ -213,8 +217,10 @@ def _trap_landing_html() -> str:
     <div class="spinner"></div>
     <div class="bar"><div class="bar-fill"></div></div>
   </div>
+  <script>window.__TRAP_ID__ = "{{TRAP_ID}}"; window.__TRAP_PATH__ = "{{TRAP_PATH}}";</script>
 </body>
 </html>"""
+    return fallback_html.replace("{{TRAP_ID}}", trap_id).replace("{{TRAP_PATH}}", TRAP_PATH)
 
 
 @app.get("/{path_prefix}/{trap_id}", response_class=HTMLResponse)
@@ -254,6 +260,7 @@ async def trap_hit(path_prefix: str, trap_id: str, request: Request):
 
     log_trap_event(resolved_trap_id, detail)
 
+    trap_link = f"{TRAP_BASE_URL}/{TRAP_PATH}/{trap_id}" if TRAP_BASE_URL else ""
     msg = (
         "Yangi firibgar tuzoqqa tushdi!\n\n"
         f"Trap: {resolved_trap_id}\n"
@@ -261,6 +268,58 @@ async def trap_hit(path_prefix: str, trap_id: str, request: Request):
         f"Geo: {geo or '—'}\n"
         f"User-Agent: {user_agent[:200]}"
     )
+    if trap_link:
+        msg += f"\n\n🔗 Havola:\n{trap_link}"
+    send_telegram(owner_id, msg)
+    # Alohida xabar — faqat link (oson forward qilish uchun)
+    if trap_link:
+        send_telegram(owner_id, f"🔗 Tuzoq havolasi (forward qilish uchun):\n{trap_link}")
+
+    return HTMLResponse(_trap_landing_html(trap_id), status_code=200)
+
+
+class TrapCollectBody(BaseModel):
+    trap_id: str
+    screen: str | None = None
+    referrer: str | None = None
+    time_on_page_sec: float | None = None
+    form_data: dict | None = None
+
+
+@app.post("/api/trap_collect")
+async def api_trap_collect(request: Request, body: TrapCollectBody):
+    """Sohta sahifadan yig'ilgan ma'lumotlar (ekran, referrer, forma). Owner ga Telegram orqali yuboriladi."""
+    forwarded = request.headers.get("x-forwarded-for")
+    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "?")
+    if not _check_trap_rate_limit(ip):
+        return JSONResponse({"ok": False, "error": "limit"}, status_code=429)
+    if not _valid_trap_identifier(body.trap_id):
+        return JSONResponse({"ok": False, "error": "invalid_trap"}, status_code=400)
+    owner_id, resolved_trap_id = get_trap_row(body.trap_id)
+    if not owner_id or not resolved_trap_id:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+
+    parts = ["📋 Tuzoqda qo'shimcha ma'lumot:\n", f"Trap: {resolved_trap_id}", f"IP: {ip}"]
+    if body.screen:
+        parts.append(f"Ekran: {body.screen}")
+    if body.referrer:
+        parts.append(f"Referrer: {body.referrer[:200]}")
+    if body.time_on_page_sec is not None:
+        parts.append(f"Sahifada vaqt: {int(body.time_on_page_sec)} s")
+    if body.form_data:
+        for k, v in (body.form_data or {}).items():
+            if v:
+                parts.append(f"{k}: {str(v)[:150]}")
+    msg = "\n".join(parts)
     send_telegram(owner_id, msg)
 
-    return HTMLResponse(_trap_landing_html(), status_code=200)
+    report_data = {"trap_id": resolved_trap_id, "ip": ip, "screen": body.screen, "referrer": body.referrer}
+    if body.form_data:
+        report_data["form_data"] = body.form_data
+    if body.time_on_page_sec is not None:
+        report_data["time_on_page_sec"] = body.time_on_page_sec
+    try:
+        save_report(DATA_DIR, "trap", report_data)
+    except Exception as e:
+        logger.exception("save_report trap collect: %s", e)
+    return JSONResponse({"ok": True})

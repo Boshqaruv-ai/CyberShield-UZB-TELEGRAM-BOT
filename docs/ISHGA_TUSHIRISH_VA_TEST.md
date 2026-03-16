@@ -185,7 +185,7 @@ Bot ishlaganda Telegram orqali quyidagilarni tekshiring:
    - Chiqqan havolani nusxalab botga yuboring.
 
 2. **Loyihadagi yuklash sahifasi (WebApp server ishlaganda)**  
-   - Brauzerda oching: `https://cybershield-uz-production.up.railway.app/upload_apk`  
+   - Brauzerda oching: `https://tanishuvga-kirish-uz.up.railway.app/upload_apk`  
    - APK ni yuklang, ekranda chiqqan havolani nusxalab botga yuboring.  
    - Sozlash: `.env` da `UPLOAD_SECRET=...` (ixtiyoriy, parol qo‘yish uchun).
 
