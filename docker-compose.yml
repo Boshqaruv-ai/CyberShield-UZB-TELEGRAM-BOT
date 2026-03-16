@@ -1,0 +1,50 @@
+# CyberShield UZ — bot, WebApp server
+services:
+  bot:
+    build: .
+    image: cybershield-uz-bot
+    container_name: cybershield-bot
+    env_file: .env
+    volumes:
+      - cybershield_data:/app/data
+      - cybershield_sandbox:/app/sandbox
+    working_dir: /app
+    environment:
+      - DATA_DIR=/app/data
+      - SANDBOX_DIR=/app/sandbox/apk
+    restart: unless-stopped
+
+  webapp:
+    build: .
+    image: cybershield-uz-bot
+    container_name: cybershield-webapp
+    volumes:
+      - cybershield_data:/app/data
+    working_dir: /app
+    environment:
+      - WEBAPP_DATA_DIR=/app/data
+      - PORT=5000
+    command: python webapp_server.py
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  trap:
+    build: .
+    image: cybershield-uz-bot
+    container_name: cybershield-trap
+    env_file: .env
+    volumes:
+      - cybershield_data:/app/data
+    working_dir: /app
+    environment:
+      - DATA_DIR=/app/data
+      - BOT_TOKEN=${API_TOKEN}
+    command: uvicorn trap_server.app:app --host 0.0.0.0 --port 8080
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  cybershield_data:
+  cybershield_sandbox:

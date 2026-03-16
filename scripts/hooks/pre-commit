@@ -1,0 +1,23 @@
+#!/bin/sh
+# CyberShield UZ — pre-commit: lint va secret tekshiruvi
+# O'rnatish: bu faylni .git/hooks/pre-commit ga nusxalang: cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+
+set -e
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+# 1. Python sintaksis / Ruff
+if command -v ruff >/dev/null 2>&1; then
+  ruff check . && ruff format --check .
+else
+  python3 -m py_compile bot.py 2>/dev/null || true
+fi
+
+# 2. Secret tekshiruv — kod ichida token/parol bo'lmasin
+if grep -rnE "API_TOKEN\s*=\s*['\"][^'\"]+['\"]|ADMIN_ID\s*=\s*[0-9]{6,}" --include="*.py" . 2>/dev/null | grep -v ".git"; then
+  echo "Xatolik: Kod ichida API_TOKEN yoki ADMIN_ID (raqam) topildi. .env ishlating."
+  exit 1
+fi
+
+echo "Pre-commit OK."
+exit 0

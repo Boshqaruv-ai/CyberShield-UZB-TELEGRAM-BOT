@@ -1,0 +1,14 @@
+# CyberShield UZ
+.env
+.env.local
+activity.log
+users.db
+reports.db
+data/
+sandbox/
+uploads/
+*.pyc
+__pycache__/
+.venv/
+venv/
+.pytest_cache/

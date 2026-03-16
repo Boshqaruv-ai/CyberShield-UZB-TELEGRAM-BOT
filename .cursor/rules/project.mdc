@@ -1,0 +1,28 @@
+---
+description: CyberShield UZ loyiha konteksti, maqsad va konvensiyalar
+alwaysApply: true
+---
+
+# CyberShield UZ — loyiha qoidasi
+
+## Loyiha
+
+- **Nomi:** CyberShield UZ (Kiber-Qalqon O'zbekiston)
+- **Maqsad:** Zararli APK tahlil, fishing havola aniqlash, firibgar raqamli izlarini (IP, Bot Token, C2) yig'ish. Faqat ruxsat berilgan kiberxavfsizlik xodimlari ishlatadi.
+- **Asosiy hujjat:** [docs/TZ.md](docs/TZ.md) — to'liq texnik vazifa, modullar (APK, tuzoq havola, URL skanner), bot menyusi.
+
+## Til va interfeys
+
+- Bot xabarlari va foydalanuvchi matnlari: **o'zbek** (Lotin).
+- Kod izohlari va commit xabarlari: o'zbek yoki ingliz (loyiha bo'yicha bir xil usuldan foydalaning).
+
+## Kod konvensiyalari
+
+- Branch nomi: `feature/...`, `fix/...`, `docs/...`.
+- Commit: qisqa va aniq, masalan `feat(bot): /scan_apk handler qo'shildi`, `fix(acl): activity.log yozuvi`.
+
+## Qoidalar bilan ishlash
+
+- Kod o'zgartirishdan oldin TZ ga muvofiqlikni tekshiring (docs/TZ.md).
+- Python uchun: [python-bot.mdc](.cursor/rules/python-bot.mdc).
+- Bot va ACL uchun: [security-acl.mdc](.cursor/rules/security-acl.mdc).

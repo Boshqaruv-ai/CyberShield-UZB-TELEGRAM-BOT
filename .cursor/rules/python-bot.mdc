@@ -1,0 +1,42 @@
+---
+description: Python va Aiogram bot kod standartlari
+globs: "**/*.py"
+alwaysApply: false
+---
+
+# Python va Telegram bot qoidalari
+
+## Stack
+
+- Python 3.10+
+- Aiogram 3.x (async). Handlerlar `async def` bo'lsin.
+- SQLite — parametrli so'rovlar ishlatiladi; har safar connection yopilsin (yoki context manager).
+
+## Maxfiy ma'lumotlar
+
+- **Token, ADMIN_ID va boshqa secretlar kod ichida bo'lmasin.** Faqat muhit o'zgaruvchilari:
+  - `.env` faylida saqlanadi, `python-dotenv` va `os.getenv()` orqali o'qiladi.
+  - Misol:
+
+```python
+# ❌ Yomon
+API_TOKEN = "123456:ABC-DEF..."
+
+# ✅ Yaxshi
+import os
+from dotenv import load_dotenv
+load_dotenv()
+API_TOKEN = os.getenv("API_TOKEN")
+ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
+```
+
+## Kod tashkiloti
+
+- Handlerlar alohida modul/faylda (masalan `handlers/`) bo'lishi ma'qul.
+- DB bilan ishlash funksiyalari ajratilgan bo'lsin (masalan `db.py` yoki `db/` paketi).
+- Kirish tekshiruvi (`is_staff`) markazlashtirilgan; har bir handler oldida whitelist tekshirilsin (yoki middleware orqali).
+
+## SQLite xavfsizligi
+
+- Faqat parametrli so'rovlar: `cursor.execute("SELECT 1 FROM staff WHERE user_id = ?", (user_id,))`.
+- Connection ishlatilgach yopilsin yoki `with` ishlatilsin.

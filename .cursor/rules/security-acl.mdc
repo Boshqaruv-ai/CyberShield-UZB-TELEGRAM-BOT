@@ -1,0 +1,29 @@
+---
+description: ACL, whitelist va activity log talablari
+globs: "**/bot*.py,**/handlers/**"
+alwaysApply: false
+---
+
+# Xavfsizlik va ACL qoidalari
+
+## Kirish nazorati
+
+- Har bir foydalanuvchi **whitelist** orqali tekshiriladi: SQLite `users.db` dagi `staff` jadvali.
+- Ro'yxatda yo'q bo'lganlar botning hech bir funksiyasidan foydalana olmasin — ularga faqat "Kirish taqiqlangan" xabari qaytarilsin.
+- Yangi xodimni **faqat admin** qo'shadi yoki o'chiradi: `is_admin(user_id)` — ADMIN_ID (env) yoki `admins` jadvalidagi user_id. Yangi admin qo'shish/olib tashlash faqat asosiy admin (ADMIN_ID) uchun: `/add_admin`, `/remove_admin`.
+
+## Activity log
+
+- Har bir xodimning muhim harakati **activity.log** ga yozilsin:
+  - Kim (user_id), qachon (ISO vaqt), qaysi buyruq yoki amal (masalan `cmd_start`, `add_staff`, `scan_apk`, fayl nomi).
+- Format: `{timestamp}Z | user_id={id} | {action} | {detail}`.
+- Log faylini repo ichida commit qilmaslik kerak (`.gitignore` da `activity.log`).
+
+## Tuzoq backend (Flask/FastAPI)
+
+- Foydalanuvchi kiritgan URL va boshqa input **sanitizatsiya** qilinsin (maxsus belgilar, SQL/HTML injection).
+- Kerak bo'lsa **rate limit** qo'llanadi (TZ da tilga olingan).
+
+## Umumiy
+
+- Hech qanday token, parol yoki API kaliti kodda yoki commitda bo'lmasin; faqat `.env` va muhit o'zgaruvchilari.

@@ -1,0 +1,595 @@
+"""
+CyberShield UZ — asosiy Telegram bot.
+Kirish: faqat whitelist (users.db). Barcha harakatlar activity.log ga yoziladi.
+Sozlamalar: .env orqali API_TOKEN, ADMIN_ID. Docker: DATA_DIR, SANDBOX_DIR.
+"""
+import asyncio
+import logging
+import os
+import re
+import sqlite3
+from pathlib import Path
+
+from dotenv import load_dotenv
+load_dotenv()
+from datetime import datetime
+
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import Command
+from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
+
+from services.rate_limit import check_rate_limit
+
+# --- SOZLAMALAR (env dan) ---
+API_TOKEN = os.getenv("API_TOKEN", "")
+ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
+DATA_DIR = Path(os.getenv("DATA_DIR", "."))
+SANDBOX_DIR = os.getenv("SANDBOX_DIR")  # APK tahlil sandbox (ixtiyoriy)
+UPLOAD_DIR = (Path(SANDBOX_DIR) / "uploads") if SANDBOX_DIR else (DATA_DIR / "uploads")
+WEBAPP_BASE_URL = os.getenv("WEBAPP_BASE_URL", "").rstrip("/")  # WebApp hisobotlar uchun (HTTPS)
+TRAP_BASE_URL = os.getenv("TRAP_BASE_URL", "").rstrip("/")  # Tuzoq backend asosiy URL (Phase 3)
+TRAP_PATH = (os.getenv("TRAP_PATH", "t") or "t").strip().strip("/") or "t"  # /meet/, /profile/ — haqiqiy linkga o'xshash
+if not re.match(r"^[a-zA-Z0-9_-]+$", TRAP_PATH):
+    TRAP_PATH = "t"
+
+# Logging sozlamalari
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# activity.log rotatsiya (hajm cheklovi)
+ACTIVITY_LOG_MAX_BYTES = int(os.getenv("ACTIVITY_LOG_MAX_BYTES", str(2 * 1024 * 1024)))  # 2 MB
+ACTIVITY_LOG_BACKUP_COUNT = int(os.getenv("ACTIVITY_LOG_BACKUP_COUNT", "5"))
+_activity_logger: logging.Logger | None = None
+
+def _db_path():
+    return DATA_DIR / "users.db"
+
+
+def _log_path():
+    return DATA_DIR / "activity.log"
+
+
+# Ma'lumotlar bazasini yaratish (SQLite)
+def init_db():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(_db_path()))
+    cursor = conn.cursor()
+    cursor.execute(
+        """CREATE TABLE IF NOT EXISTS staff
+                      (user_id INTEGER PRIMARY KEY, added_by INTEGER)"""
+    )
+    cursor.execute(
+        """CREATE TABLE IF NOT EXISTS events
+                      (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, user_id INTEGER, detail TEXT, created_at TEXT)"""
+    )
+    cursor.execute(
+        """CREATE TABLE IF NOT EXISTS traps
+                      (trap_id TEXT PRIMARY KEY, owner_id INTEGER, slug TEXT, created_at TEXT)"""
+    )
+    cursor.execute(
+        "CREATE TABLE IF NOT EXISTS admins (user_id INTEGER PRIMARY KEY)"
+    )
+    if ADMIN_ID:
+        cursor.execute(
+            "INSERT OR IGNORE INTO staff (user_id, added_by) VALUES (?, ?)",
+            (ADMIN_ID, 0),
+        )
+    conn.commit()
+    conn.close()
+
+
+def _get_activity_logger() -> logging.Logger:
+    """RotatingFileHandler bilan activity logger (bir marta yaratiladi)."""
+    global _activity_logger
+    if _activity_logger is not None:
+        return _activity_logger
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    from logging.handlers import RotatingFileHandler
+    _activity_logger = logging.getLogger("cybershield.activity")
+    _activity_logger.setLevel(logging.INFO)
+    handler = RotatingFileHandler(
+        _log_path(),
+        maxBytes=ACTIVITY_LOG_MAX_BYTES,
+        backupCount=ACTIVITY_LOG_BACKUP_COUNT,
+        encoding="utf-8",
+    )
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    _activity_logger.addHandler(handler)
+    _activity_logger.propagate = False
+    return _activity_logger
+
+
+def log_activity(user_id: int, action: str, detail: str = ""):
+    """Xodim harakatini activity.log ga yozish (rotatsiya bilan)."""
+    line = f"{datetime.utcnow().isoformat()}Z | user_id={user_id} | {action} | {detail}\n"
+    _get_activity_logger().info(line.rstrip())
+
+
+# Ruxsatni tekshirish funksiyasi
+def is_staff(user_id: int) -> bool:
+    conn = sqlite3.connect(str(_db_path()))
+    cursor = conn.cursor()
+    cursor.execute("SELECT 1 FROM staff WHERE user_id = ?", (user_id,))
+    result = cursor.fetchone()
+    conn.close()
+    return result is not None
+
+
+def is_admin(user_id: int) -> bool:
+    """Asosiy admin (ADMIN_ID) yoki admins jadvalidagi user_id."""
+    if user_id == ADMIN_ID:
+        return True
+    conn = sqlite3.connect(str(_db_path()))
+    cursor = conn.cursor()
+    cursor.execute("SELECT 1 FROM admins WHERE user_id = ?", (user_id,))
+    result = cursor.fetchone()
+    conn.close()
+    return result is not None
+
+
+def log_event(event_type: str, user_id: int, detail: str = ""):
+    """Statistika uchun hodisa yozish."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(_db_path()))
+    conn.execute(
+        "INSERT INTO events (type, user_id, detail, created_at) VALUES (?, ?, ?, ?)",
+        (event_type, user_id, detail, datetime.utcnow().isoformat() + "Z"),
+    )
+    conn.commit()
+    conn.close()
+
+
+# Bot va Dispatcher obyektlari
+bot = Bot(token=API_TOKEN)
+dp = Dispatcher()
+
+
+# --- HANDLERLAR ---
+
+@dp.message(Command("start"))
+async def cmd_start(message: Message):
+    if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+
+    log_activity(message.from_user.id, "cmd_start", "")
+    text = (
+        "🛡️ CyberShield UZ tizimiga xush kelibsiz!\n\n"
+        "Sizda quyidagi imkoniyatlar mavjud:\n"
+        "🔍 /scan_apk - APK tahlili\n"
+        "🎣 /create_trap - Tuzoq havola\n"
+        "🔗 /scan_url - Fishing havolani tekshirish\n"
+        "📋 /reports - Hisobotlar ro'yxati (WebApp)\n"
+        "📊 /stats - Statistika\n"
+        "📡 /status - Bot holati\n"
+        "👤 /add_staff [ID] - Yangi xodim (Admin)\n"
+        "🗑 /remove_staff [ID] - Xodimni o'chirish (Admin)\n"
+        "👑 /add_admin [ID] - Yangi admin (Faqat asosiy admin)\n"
+        "👑 /remove_admin [ID] - Adminlikni olib tashlash (Faqat asosiy admin)\n\n"
+        "📖 Batafsil: docs/OPERATOR.md"
+    )
+    reply_markup = None
+    if WEBAPP_BASE_URL:
+        reply_markup = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📋 Hisobotlar (WebApp)", web_app={"url": f"{WEBAPP_BASE_URL}/webapp"})]
+        ])
+    await message.answer(text, reply_markup=reply_markup)
+
+
+@dp.message(Command("reports"))
+async def cmd_reports(message: Message):
+    if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    log_activity(message.from_user.id, "cmd_reports", "")
+    if not WEBAPP_BASE_URL:
+        await message.answer("❌ WebApp sozlanmagan (WEBAPP_BASE_URL .env da belgilang).")
+        return
+    await message.answer(
+        "📋 Hisobotlar ro'yxati — barcha APK, URL va tuzoq hisobotlari filtrlash bilan.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📋 Hisobotlar (WebApp)", web_app={"url": f"{WEBAPP_BASE_URL}/webapp"})]
+        ]),
+    )
+
+
+@dp.message(Command("add_staff"))
+async def cmd_add_staff(message: Message):
+    if not is_admin(message.from_user.id):
+        await message.answer("⚠️ Bu buyruq faqat Administrator uchun!")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+
+    try:
+        new_id = int(message.text.split()[1])
+        conn = sqlite3.connect(str(_db_path()))
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT OR IGNORE INTO staff (user_id, added_by) VALUES (?, ?)",
+            (new_id, message.from_user.id),
+        )
+        conn.commit()
+        conn.close()
+        log_activity(message.from_user.id, "add_staff", f"new_id={new_id}")
+        await message.answer(f"✅ Yangi xodim (ID: {new_id}) muvaffaqiyatli qo'shildi!")
+    except (IndexError, ValueError):
+        await message.answer(
+            "❌ Xatolik! To'g'ri format: /add_staff [Telegram_ID]\n"
+            "Misol: /add_staff 987654321"
+        )
+
+
+@dp.message(Command("remove_staff"))
+async def cmd_remove_staff(message: Message):
+    if not is_admin(message.from_user.id):
+        await message.answer("⚠️ Bu buyruq faqat Administrator uchun!")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    try:
+        remove_id = int(message.text.split()[1])
+        if remove_id == ADMIN_ID:
+            await message.answer("❌ Asosiy adminni (ADMIN_ID) o'chirish mumkin emas.")
+            return
+        if remove_id == message.from_user.id:
+            await message.answer("❌ O'zingizni o'chira olmaysiz.")
+            return
+        conn = sqlite3.connect(str(_db_path()))
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM staff WHERE user_id = ?", (remove_id,))
+        conn.commit()
+        deleted = cursor.rowcount
+        conn.close()
+        if deleted:
+            log_activity(message.from_user.id, "remove_staff", f"removed_id={remove_id}")
+            await message.answer(f"✅ Xodim (ID: {remove_id}) o'chirildi.")
+        else:
+            await message.answer(f"❌ ID {remove_id} ro'yxatda topilmadi.")
+    except (IndexError, ValueError):
+        await message.answer(
+            "❌ To'g'ri format: /remove_staff [Telegram_ID]\n"
+            "Misol: /remove_staff 987654321"
+        )
+
+
+@dp.message(Command("add_admin"))
+async def cmd_add_admin(message: Message):
+    if message.from_user.id != ADMIN_ID:
+        await message.answer("⚠️ Bu buyruq faqat asosiy Administrator (ADMIN_ID) uchun!")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    try:
+        new_id = int(message.text.split()[1])
+        conn = sqlite3.connect(str(_db_path()))
+        cursor = conn.cursor()
+        cursor.execute("INSERT OR IGNORE INTO admins (user_id) VALUES (?)", (new_id,))
+        admin_added = cursor.rowcount
+        cursor.execute("SELECT 1 FROM staff WHERE user_id = ?", (new_id,))
+        if cursor.fetchone() is None:
+            cursor.execute(
+                "INSERT OR IGNORE INTO staff (user_id, added_by) VALUES (?, ?)",
+                (new_id, ADMIN_ID),
+            )
+        conn.commit()
+        conn.close()
+        log_activity(message.from_user.id, "add_admin", f"new_admin_id={new_id}")
+        if admin_added:
+            await message.answer(f"✅ Yangi admin (ID: {new_id}) qo'shildi. Endi u xodim qo'shish/o'chirish qilishi mumkin.")
+        else:
+            await message.answer(f"✅ ID {new_id} allaqachon admin.")
+    except (IndexError, ValueError):
+        await message.answer(
+            "❌ To'g'ri format: /add_admin [Telegram_ID]\n"
+            "Misol: /add_admin 987654321"
+        )
+
+
+@dp.message(Command("remove_admin"))
+async def cmd_remove_admin(message: Message):
+    if message.from_user.id != ADMIN_ID:
+        await message.answer("⚠️ Bu buyruq faqat asosiy Administrator (ADMIN_ID) uchun!")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    try:
+        remove_id = int(message.text.split()[1])
+        if remove_id == ADMIN_ID:
+            await message.answer("❌ Asosiy adminni adminlikdan olib bo'lmaydi.")
+            return
+        conn = sqlite3.connect(str(_db_path()))
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM admins WHERE user_id = ?", (remove_id,))
+        conn.commit()
+        deleted = cursor.rowcount
+        conn.close()
+        log_activity(message.from_user.id, "remove_admin", f"removed_admin_id={remove_id}")
+        if deleted:
+            await message.answer(f"✅ Admin (ID: {remove_id}) adminlikdan olib tashlandi. U staff da qoladi (oddiy xodim).")
+        else:
+            await message.answer(f"❌ ID {remove_id} adminlar ro'yxatida topilmadi.")
+    except (IndexError, ValueError):
+        await message.answer(
+            "❌ To'g'ri format: /remove_admin [Telegram_ID]\n"
+            "Misol: /remove_admin 987654321"
+        )
+
+
+@dp.message(Command("status"))
+async def cmd_status(message: Message):
+    if not is_staff(message.from_user.id):
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    lines = []
+    lines.append("Bot ishlayapti.")
+    lines.append(f"DATA_DIR: {DATA_DIR}")
+    if _log_path().exists():
+        try:
+            with open(_log_path(), "r", encoding="utf-8") as f:
+                tail = f.readlines()
+            lines.append("Oxirgi activity: " + (tail[-1].strip() if tail else "—"))
+        except Exception:
+            lines.append("Oxirgi activity: (o'qish xato)")
+    else:
+        lines.append("Oxirgi activity: (log hali yo'q)")
+    await message.answer("\n".join(lines))
+
+
+@dp.message(Command("stats"))
+async def cmd_stats(message: Message):
+    if not is_staff(message.from_user.id):
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    conn = sqlite3.connect(str(_db_path()))
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT type, count(*) FROM events WHERE created_at >= datetime('now', '-30 days') GROUP BY type"
+        )
+        rows = cursor.fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    conn.close()
+    if not rows:
+        await message.answer("📊 Statistika (30 kun): hodisa yo'q.")
+        return
+    lines = ["📊 Statistika (oxirgi 30 kun):"]
+    for t, c in rows:
+        lines.append(f"  • {t}: {c}")
+    await message.answer("\n".join(lines))
+
+
+# --- Tuzoq havola (Phase 3) ---
+@dp.message(Command("create_trap"))
+async def cmd_create_trap(message: Message):
+    if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    if not TRAP_BASE_URL:
+        await message.answer(
+            "❌ Tuzoq havola sozlanmagan. TRAP_BASE_URL .env da belgilang.\n"
+            "Keyin tuzoq serverni ishga tushiring (masalan: uvicorn trap_server.app:app --port 8080)."
+        )
+        return
+    import uuid
+    trap_id = uuid.uuid4().hex[:12]
+    conn = sqlite3.connect(str(_db_path()))
+    conn.execute(
+        "INSERT INTO traps (trap_id, owner_id, slug, created_at) VALUES (?, ?, ?, ?)",
+        (trap_id, message.from_user.id, "verify", datetime.utcnow().isoformat() + "Z"),
+    )
+    conn.commit()
+    conn.close()
+    log_activity(message.from_user.id, "create_trap", trap_id)
+    url = f"{TRAP_BASE_URL}/{TRAP_PATH}/{trap_id}"
+    await message.answer(
+        "🎣 Tuzoq havola yaratildi. Firibgarga shu havolani yuboring:\n\n"
+        f"{url}\n\n"
+        "Firibgar bosganda IP, Geo va User-Agent sizga yuboriladi."
+    )
+
+
+# --- URL skanner (Phase 4) ---
+URL_REGEX = re.compile(r"https?://[^\s]+")
+
+
+@dp.message(Command("scan_url"))
+async def cmd_scan_url(message: Message):
+    if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    await message.answer(
+        "🔗 Fishing tekshiruvi: tekshirish uchun havolani yuboring (https://...)\n"
+        "Qisqa: /scan_url ni bosing, keyin bitta havolani matn sifatida yuboring."
+    )
+
+
+@dp.message(F.text)
+async def handle_scan_url_text(message: Message):
+    if not is_staff(message.from_user.id):
+        return
+    text = (message.text or "").strip()
+    m = URL_REGEX.search(text)
+    if not m:
+        return
+    url = m.group(0).rstrip(".,;:)")
+    if len(url) > 500:
+        await message.answer("❌ Havola juda uzun.")
+        return
+    wait = await message.answer("⏳ URL tahlil qilinmoqda…")
+    try:
+        from services.url_scanner import scan_url, format_url_report
+        report = scan_url(url)
+        text_out = format_url_report(report)
+        log_activity(message.from_user.id, "scan_url", url[:80])
+        log_event("scan_url", message.from_user.id, url[:80])
+        reply_markup_url = None
+        if report.success and WEBAPP_BASE_URL:
+            from services.report_store import save_report
+            report_data = {
+                "url": report.url,
+                "domain": report.domain,
+                "whois_created": report.whois_created,
+                "whois_registrar": report.whois_registrar,
+                "whois_country": report.whois_country,
+                "http_status": report.http_status,
+                "title": report.title,
+                "similarity_ai": getattr(report, "similarity_ai", "") or "",
+            }
+            report_id = save_report(DATA_DIR, "url", report_data)
+            url_webapp = f"{WEBAPP_BASE_URL}/webapp?report={report_id}"
+            reply_markup_url = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="Grafik hisobot (WebApp)", web_app={"url": url_webapp})]
+            ])
+        await wait.edit_text(text_out, reply_markup=reply_markup_url)
+    except Exception as e:
+        logger.exception("URL tahlil xato")
+        await wait.edit_text(f"❌ Tahlil xato: {e!s}")
+        log_activity(message.from_user.id, "scan_url_error", str(e))
+
+
+# --- APK tahlil (Phase 2) ---
+MAX_APK_SIZE_MB = int(os.getenv("MAX_APK_SIZE_MB", "50"))
+
+
+@dp.message(Command("scan_apk"))
+async def cmd_scan_apk(message: Message):
+    if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    log_activity(message.from_user.id, "cmd_scan_apk", "requested")
+    await message.answer(
+        "🔍 APK tahlil: faylni document sifatida yuboring (max %d MB).\n"
+        "Tahlil: xavfli ruxsatnomalar, Bot Token, Chat ID, C2 URL lar.\n"
+        "Qisqa: shu xabardan keyin .apk faylni «document» qilib yuboring." % MAX_APK_SIZE_MB
+    )
+
+
+@dp.message(F.document)
+async def handle_apk_document(message: Message):
+    if not is_staff(message.from_user.id):
+        return
+    doc = message.document
+    if not doc.file_name or not doc.file_name.lower().endswith(".apk"):
+        return
+    if not check_rate_limit(message.from_user.id, "apk"):
+        await message.answer("⚠️ APK yuklash limiti. Iltimos 5 daqiqadan keyin urinib ko'ring.")
+        return
+    if doc.file_size and doc.file_size > MAX_APK_SIZE_MB * 1024 * 1024:
+        await message.answer(f"❌ Fayl juda katta. Maksimum: {MAX_APK_SIZE_MB} MB.")
+        return
+
+    wait = await message.answer("⏳ Tahlil qilinmoqda…")
+    tmp_path = None
+    try:
+        import uuid
+        from pathlib import Path
+        from services.apk_analyzer import analyze_apk, format_report
+
+        file = await bot.get_file(doc.file_id)
+        suffix = Path(doc.file_name or "file.apk").suffix or ".apk"
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        tmp_path = UPLOAD_DIR / f"apk_{uuid.uuid4().hex[:12]}{suffix}"
+        await bot.download_file(file.file_path, str(tmp_path))
+
+        report = analyze_apk(tmp_path)
+        text = format_report(report)
+        log_activity(message.from_user.id, "scan_apk", doc.file_name or "apk")
+        log_event("scan_apk", message.from_user.id, doc.file_name or "apk")
+
+        reply_markup = None
+        if WEBAPP_BASE_URL and report.success:
+            from services.report_store import save_report
+            report_data = {
+                "package": report.package,
+                "dangerous_permissions": report.dangerous_permissions,
+                "bot_tokens": report.bot_tokens,
+                "chat_ids": report.chat_ids,
+                "urls": report.urls,
+            }
+            report_id = save_report(DATA_DIR, "apk", report_data)
+            url = f"{WEBAPP_BASE_URL}/webapp?report={report_id}"
+            reply_markup = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="Grafik hisobot (WebApp)", web_app={"url": url})]
+            ])
+        await wait.edit_text(text, reply_markup=reply_markup)
+    except Exception as e:
+        logger.exception("APK tahlil xato")
+        await wait.edit_text(f"❌ Tahlil xato: {e!s}")
+        log_activity(message.from_user.id, "scan_apk_error", str(e))
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except Exception:
+                pass
+
+
+def _schedule_backup():
+    """Kunlik backup (har kuni 03:00 UTC)."""
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from services.backup import send_daily_backup
+
+    scheduler = AsyncIOScheduler()
+
+    async def job():
+        try:
+            await send_daily_backup(bot, ADMIN_ID, DATA_DIR)
+        except Exception as e:
+            logger.exception("Backup xato: %s", e)
+            try:
+                await bot.send_message(
+                    ADMIN_ID,
+                    f"⚠️ Kunlik backup xato: {e!s}\n\nLogda batafsil ko'ring.",
+                )
+            except Exception as notify_err:
+                logger.exception("Backup xato bildirishnomasi yuborilmadi: %s", notify_err)
+
+    scheduler.add_job(
+        job,
+        trigger="cron",
+        hour=int(os.getenv("BACKUP_HOUR", "3")),
+        minute=int(os.getenv("BACKUP_MINUTE", "0")),
+    )
+    scheduler.start()
+    logger.info("Kunlik backup rejalashtirildi (03:00 UTC)")
+
+
+async def main():
+    if not API_TOKEN or not ADMIN_ID:
+        logger.error("API_TOKEN va ADMIN_ID .env da to'ldirilishi shart.")
+        return
+    init_db()
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    _schedule_backup()
+    logger.info("Bot ishga tushdi...")
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

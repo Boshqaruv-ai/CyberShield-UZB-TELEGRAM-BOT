@@ -1,0 +1,29 @@
+# Bot va veb-server
+aiogram>=3.4.1
+flask>=3.0.0
+fastapi>=0.100.0
+uvicorn>=0.22.0
+
+# APK tahlil va reverse engineering
+androguard>=4.0.0
+pyaxmlparser>=0.3.0
+
+# Tarmoq va fishing tahlili
+python-whois>=0.8.0
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+
+# URL skanner: skrinshot (ixtiyoriy) va AI o'xshashlik (TZ 3.3)
+playwright>=1.40.0
+openai>=1.0.0
+groq>=0.4.0
+
+# Ma'lumotlar bazasi va xavfsizlik (sqlite3 Python stdlib)
+python-dotenv>=1.0.0
+
+# Kunlik backup (APScheduler)
+apscheduler>=3.10.0
+
+# Testlar
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
