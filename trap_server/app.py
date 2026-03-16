@@ -347,7 +347,7 @@ async def api_trap_collect(request: Request, body: TrapCollectBody):
     if body.timezone:
         parts.append(f"Vaqt zonasi: {body.timezone}")
     if body.is_mobile is not None:
-        parts.append(f"Mobil: {'Ha' if body.is_mobile else \"Yo'q\"}")
+        parts.append("Mobil: " + ("Ha" if body.is_mobile else "Yo'q"))
     if body.chat_message:
         parts.append(f"Suhbat xabari: {body.chat_message[:300]}")
     if body.form_data:
