@@ -3,6 +3,7 @@ aiogram>=3.4.1
 flask>=3.0.0
 fastapi>=0.100.0
 uvicorn>=0.22.0
+python-multipart>=0.0.6
 
 # APK tahlil va reverse engineering
 androguard>=4.0.0
