@@ -607,15 +607,19 @@ async def cmd_create_trap(message: Message):
     long_url = f"{base.rstrip('/')}/{TRAP_PATH}/{slug}"
     # Qisqa link: Telegram «Перейти по ссылке?» oynasida cybershield/railway o'rniga is.gd ko'rinadi
     short_url = await asyncio.to_thread(_shorten_trap_url, long_url)
-    text = (
+    text1 = (
         "🎣 Tuzoq havola yaratildi. Firibgarga quyidagi havolani yuboring "
-        "(«Tanishuvga kirish» — bosilganda tuzoq ochiladi):\n\n"
-        f"<a href=\"{short_url}\">Tanishuvga kirish</a>\n\n"
+        "(«Tanishuvga kirish» — bosilganda tuzoq ochiladi). Keyingi xabarda havola.\n\n"
         "Firibgar bosganda IP, Geo va User-Agent sizga yuboriladi.\n\n"
-        "💡 <b>Havolani tekshiring:</b> havolani bosing. Agar «Tanishuvga kirish» sahifasi ochilsa va sizga «Yangi firibgar tuzoqqa tushdi!» xabari kelsa — tuzoq ishlayapti.\n\n"
-        "⚠️ <b>Javob kelmasa:</b> TRAP_BASE_URL shu bot ishlayotgan server manziliga qo'yilgan bo'lishi kerak (Railway da — Generate Domain manzili, masalan cybershield-uz-production.up.railway.app). Boshqa domen (masalan tanishuv.uz) ishlatilsa, u domen Railway loyihangizga yo'naltirilgan bo'lishi kerak, aks holda tuzoq ishlamaydi."
+        "🔗 <b>Havola vaqtincha emas:</b> firibgar boshqa odamga yuborsa ham — har kim bosganda alohida ma'lumot yig'iladi va sizga xabar keladi.\n\n"
+        "💡 <b>Havolani tekshiring:</b> havolani bosing. Agar «Tanishuvga kirish» sahifasi ochilsa va sizga «Yangi firibgar tuzoqqa tushdi!» xabari kelsa — tuzoq ishlayapti."
     )
-    await message.answer(text, parse_mode="HTML", disable_web_page_preview=True)
+    await message.answer(text1, parse_mode="HTML", disable_web_page_preview=True)
+    await message.answer(
+        f"<a href=\"{short_url}\">Tanishuvga kirish</a>",
+        parse_mode="HTML",
+        disable_web_page_preview=True,
+    )
 
 
 # --- URL skanner (Phase 4) ---

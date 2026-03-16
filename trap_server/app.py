@@ -225,7 +225,7 @@ def _trap_landing_html(trap_id: str) -> str:
 
 @app.get("/{path_prefix}/{trap_id}", response_class=HTMLResponse)
 async def trap_hit(path_prefix: str, trap_id: str, request: Request):
-    """Firibgar havolaga kirdi — ma'lumot yig'ish va bildirishnoma. path_prefix = TRAP_PATH, trap_id = hex yoki slug."""
+    """Firibgar havolaga kirdi — ma'lumot yig'ish va bildirishnoma. Havola vaqtincha emas: har bir kishi bosganda (firibgar boshqaga yuborgan bo'lsa ham) yangi IP/Geo yig'iladi va owner ga xabar ketadi."""
     if path_prefix != TRAP_PATH or not _valid_trap_identifier(trap_id):
         logger.warning("trap_hit: noto'g'ri path: %s / %s", path_prefix, trap_id[:50])
         return PlainTextResponse("Not Found", status_code=404)
