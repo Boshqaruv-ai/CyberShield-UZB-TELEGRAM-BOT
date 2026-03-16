@@ -9,6 +9,7 @@ import os
 import random
 import re
 import sqlite3
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -51,6 +52,23 @@ _activity_logger: logging.Logger | None = None
 
 def _db_path():
     return DATA_DIR / "users.db"
+
+
+def _shorten_trap_url(long_url: str) -> str:
+    """Tuzoq havolasini qisqartirish (is.gd). Telegram «Перейти по ссылке?» da qisqa URL ko'rinadi."""
+    try:
+        import urllib.request
+        enc = urllib.parse.quote(long_url, safe="")
+        req = urllib.request.urlopen(
+            f"https://is.gd/create.php?format=simple&url={enc}",
+            timeout=5,
+        )
+        short = req.read().decode().strip()
+        if short.startswith("https://") or short.startswith("http://"):
+            return short
+    except Exception as e:
+        logger.debug("is.gd qisqartirish xato: %s", e)
+    return long_url
 
 
 def _get_start_status_text() -> str:
@@ -493,12 +511,13 @@ async def cmd_create_trap(message: Message):
     base = TRAP_BASE_URL.strip()
     if base and not base.startswith(("http://", "https://")):
         base = "https://" + base
-    url = f"{base.rstrip('/')}/{TRAP_PATH}/{slug}"
-    # Havolani yashirish: chatda faqat "Tanishuvga kirish" ko'rinadi, bosilganda asl URL ochiladi
+    long_url = f"{base.rstrip('/')}/{TRAP_PATH}/{slug}"
+    # Qisqa link: Telegram «Перейти по ссылке?» oynasida cybershield/railway o'rniga is.gd ko'rinadi
+    short_url = await asyncio.to_thread(_shorten_trap_url, long_url)
     text = (
         "🎣 Tuzoq havola yaratildi. Firibgarga quyidagi havolani yuboring "
-        "(chatda «Tanishuvga kirish» deb ko'rinadi, bosilganda tuzoq ochiladi):\n\n"
-        f"<a href=\"{url}\">Tanishuvga kirish</a>\n\n"
+        "(«Tanishuvga kirish» — bosilganda tuzoq ochiladi):\n\n"
+        f"<a href=\"{short_url}\">Tanishuvga kirish</a>\n\n"
         "Firibgar bosganda IP, Geo va User-Agent sizga yuboriladi."
     )
     await message.answer(text, parse_mode="HTML")
