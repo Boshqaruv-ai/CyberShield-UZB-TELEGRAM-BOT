@@ -1,16 +1,22 @@
 """
 CyberShield UZ — Telegram WebApp serveri.
 Hisobotlarni grafik ko'rinishda ko'rsatadi. HTTPS kerak (Telegram talabi).
+APK test uchun: /upload_apk — fayl yuklash, havolani botga yuborish.
 Ishga tushirish: WEBAPP_DATA_DIR=/path/to/data python webapp_server.py
 """
 import os
+import re
+import uuid
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template_string, request
+from flask import Flask, jsonify, render_template_string, request, send_from_directory
 
 from services.report_store import get_report, init_reports_db, list_reports
 
 DATA_DIR = Path(os.getenv("WEBAPP_DATA_DIR", os.getenv("DATA_DIR", "./data")))
+UPLOAD_DIR = DATA_DIR / "uploads"
+UPLOAD_SECRET = os.getenv("UPLOAD_SECRET", "").strip()
+MAX_UPLOAD_MB = int(os.getenv("MAX_APK_URL_SIZE_MB", "100"))
 app = Flask(__name__)
 
 init_reports_db(DATA_DIR)
@@ -170,6 +176,82 @@ WEBAPP_SINGLE_HTML = """
 </html>
 """
 
+# APK yuklash sahifasi — test uchun havola olish (max 100 MB)
+UPLOAD_APK_HTML = """
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyberShield UZ — APK yuklash (test)</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; padding: 16px; max-width: 480px; margin: 0 auto; }
+    h1 { font-size: 1.2rem; }
+    p { color: #666; font-size: 0.95rem; }
+    input[type="file"] { margin: 12px 0; }
+    input[type="password"] { margin-bottom: 12px; padding: 8px; width: 100%%; max-width: 280px; }
+    button { padding: 10px 16px; background: #0066cc; color: #fff; border: none; border-radius: 8px; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .result { margin-top: 16px; padding: 12px; background: #f0f8e8; border-radius: 8px; word-break: break-all; }
+    .result a { color: #0066cc; }
+    .error { background: #ffe0e0; }
+  </style>
+</head>
+<body>
+  <h1>APK yuklash (test uchun)</h1>
+  <p>APK faylni yuklang, chiqqan havolani Telegram botga yuboring. Maksimum %d MB.</p>
+  <form id="f">
+    <input type="file" name="apk" accept=".apk" id="fileIn" required>
+    <br>
+    <button type="submit" id="btn">Yuklash</button>
+  </form>
+  <div id="out"></div>
+  <script>
+    document.getElementById('f').onsubmit = async function(e) {
+      e.preventDefault();
+      var out = document.getElementById('out');
+      var btn = document.getElementById('btn');
+      btn.disabled = true;
+      out.innerHTML = 'Yuklanmoqda…';
+      var fd = new FormData();
+      fd.append('apk', document.getElementById('fileIn').files[0]);
+      var q = window.location.search;
+      if (q) fd.append('key', new URLSearchParams(q).get('key') || '');
+      try {
+        var r = await fetch('/upload_apk', { method: 'POST', body: fd });
+        var j = await r.json();
+        if (j.url) {
+          out.className = 'result';
+          out.innerHTML = 'Havola (botga yuboring):<br><a href="' + j.url + '" target="_blank">' + j.url + '</a>';
+        } else {
+          out.className = 'result error';
+          out.innerHTML = j.error || 'Xato';
+        }
+      } catch (err) {
+        out.className = 'result error';
+        out.innerHTML = 'Xato: ' + err.message;
+      }
+      btn.disabled = false;
+    };
+  </script>
+</body>
+</html>
+""" % MAX_UPLOAD_MB
+
+
+def _check_upload_secret():
+    if not UPLOAD_SECRET:
+        return True
+    return request.form.get("key") == UPLOAD_SECRET or request.args.get("key") == UPLOAD_SECRET
+
+
+def _safe_upload_filename(name: str) -> str:
+    base = (name or "file").replace("\\", "/").split("/")[-1]
+    if not base.lower().endswith(".apk"):
+        base += ".apk"
+    safe = re.sub(r"[^\w\-\.]", "", base)[:80] or "file.apk"
+    return f"{uuid.uuid4().hex[:8]}_{safe}"
+
 
 @app.route("/webapp")
 def webapp():
@@ -199,6 +281,50 @@ def api_report(report_id):
     if not r:
         return jsonify({"error": "Hisobot topilmadi"}), 404
     return jsonify(r)
+
+
+@app.route("/upload_apk", methods=["GET", "POST"])
+def upload_apk():
+    if request.method == "GET":
+        return render_template_string(UPLOAD_APK_HTML)
+    if not _check_upload_secret():
+        return jsonify({"error": "Tasdiqlash kaliti noto'g'ri"}), 403
+    f = request.files.get("apk")
+    if not f or not (f.filename or "").lower().endswith(".apk"):
+        return jsonify({"error": "Faqat .apk fayl yuboring"}), 400
+    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = _safe_upload_filename(f.filename)
+    path = UPLOAD_DIR / filename
+    try:
+        size = 0
+        with open(path, "wb") as out:
+            while True:
+                chunk = f.stream.read(65536)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > max_bytes:
+                    if path.exists():
+                        path.unlink()
+                    return jsonify({"error": f"Fayl {MAX_UPLOAD_MB} MB dan katta bo'lmasin"}), 400
+                out.write(chunk)
+    except Exception as e:
+        if path.exists():
+            path.unlink()
+        return jsonify({"error": str(e)}), 500
+    base = request.url_root.rstrip("/")
+    url = f"{base}/uploads/{filename}"
+    return jsonify({"url": url, "filename": filename})
+
+
+@app.route("/uploads/<path:filename>")
+def serve_upload(filename):
+    if ".." in filename or not filename.lower().endswith(".apk"):
+        return jsonify({"error": "Noto'g'ri fayl"}), 404
+    if not (UPLOAD_DIR / filename).exists():
+        return jsonify({"error": "Fayl topilmadi"}), 404
+    return send_from_directory(UPLOAD_DIR, filename, as_attachment=True, download_name=filename)
 
 
 if __name__ == "__main__":

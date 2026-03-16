@@ -170,6 +170,30 @@ Bot ishlaganda Telegram orqali quyidagilarni tekshiring:
 | 7 | Admin qo'shish | Asosiy admin: `/add_admin 987654321` — "Yangi admin qo'shildi"; keyin bu ID `/add_staff` ishlata oladi |
 | 8 | Statistika | `/stats` — hodisalar soni; `/status` — bot holati va oxirgi activity |
 
+### 3.4. APK tahlilni test qilish (20 MB va 48 MB)
+
+| Test | Qanday | Nima qilish |
+|------|--------|-------------|
+| **Kichik APK (≤20 MB)** | Fayl (document) | Telegram da `/scan_apk` bosing, keyin .apk faylni **Fayl** (document) sifatida yuboring. Kichik APK olish: [F-Droid](https://f-droid.org) dan oddiy ilova, yoki [APKPure](https://apkpure.com) dan kichik o‘lchamli ilova. |
+| **Katta APK (masalan 48 MB)** | Havola (link) | Faylni biror joyga yuklang va **to‘g‘ridan-to‘g‘ri yuklab olish havolasini** botga yuboring (max 100 MB). Quyidagi usullardan birini tanlang. |
+
+**48 MB APK uchun havola olish usullari:**
+
+1. **Transfer.sh (tezkor, hech qanday ro‘yxatdansiz)**  
+   - [transfer.sh](https://transfer.sh) ga kiring, faylni tanlang yoki tortib tashlang.  
+   - Yoki terminalda: `curl -T sizning.apk https://transfer.sh/sizning.apk`  
+   - Chiqqan havolani nusxalab botga yuboring.
+
+2. **Loyihadagi yuklash sahifasi (WebApp server ishlaganda)**  
+   - Brauzerda oching: `https://cybershield-uz-production.up.railway.app/upload_apk`  
+   - APK ni yuklang, ekranda chiqqan havolani nusxalab botga yuboring.  
+   - Sozlash: `.env` da `UPLOAD_SECRET=...` (ixtiyoriy, parol qo‘yish uchun).
+
+3. **0x0.st**  
+   - [0x0.st](https://0x0.st) da faylni yuklang, direct linkni botga yuboring.
+
+Bot havolani olgach, faylni yuklab (100 MB gachasi), tahlil qiladi va hisobot yuboradi.
+
 ---
 
 ## 4. Tez-tez uchraydigan muammolar

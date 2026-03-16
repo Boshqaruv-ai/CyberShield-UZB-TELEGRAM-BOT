@@ -45,6 +45,7 @@ git push -u origin main
    - `ADMIN_ID` — Telegram user ID (raqam)
    - `DATA_DIR` — `/app/data` (ma’lumotlar volume uchun)
    - `TRAP_BASE_URL` — **boshqa qatorga yozmang**; avtomatik public URL ni keyin qo‘shamiz
+   - `WEBAPP_BASE_URL` — WebApp va APK yuklash uchun; deploy dan keyin `https://cybershield-uz-production.up.railway.app` qo‘ying
    - `TRAP_PATH` — `meet` (ixtiyoriy, tanishuv-style havola)
    - `GROQ_API_KEY` yoki `OPENAI_API_KEY` — URL skanner AI uchun (ixtiyoriy)
 
@@ -72,9 +73,10 @@ git push -u origin main
 ## 5. TRAP_BASE_URL ni public URL ga qo‘yish
 
 1. Deploy tugagach, **Settings** → **Networking** → **Generate Domain** (yoki **Public Networking**).
-2. Berilgan manzilni nusxalang, masalan: `https://cybershield-uz-production.up.railway.app`
+2. Berilgan manzilni nusxalang (production domen: `https://cybershield-uz-production.up.railway.app`)
 3. **Variables** ga qo‘shing:
-   - `TRAP_BASE_URL` = `https://cybershield-uz-production.up.railway.app` (o‘zingizdagi domen)
+   - `TRAP_BASE_URL` = `https://cybershield-uz-production.up.railway.app`
+   - `WEBAPP_BASE_URL` = `https://cybershield-uz-production.up.railway.app` (WebApp hisobotlar va `/upload_apk` uchun)
 4. **Redeploy** qiling (Variables o‘zgargach deploy qayta ishga tushadi).
 
 Shundan keyin `/create_trap` havolasi shunga o‘xshash bo‘ladi:  

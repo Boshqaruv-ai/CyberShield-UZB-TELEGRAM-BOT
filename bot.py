@@ -110,6 +110,7 @@ _BTN_ADD_STAFF = "👤 Xodim qo'shish"
 _BTN_REMOVE_STAFF = "🗑 Xodim o'chirish"
 _BTN_ADD_ADMIN = "👑 Admin qo'shish"
 _BTN_REMOVE_ADMIN = "👑 Admin olib tashlash"
+_BTN_USER_INFO = "🆔 Foydalanuvchi ID"
 _BTN_BOSH = "🏠 Bosh sahifa"
 
 
@@ -121,6 +122,7 @@ def get_main_keyboard() -> ReplyKeyboardMarkup:
         [KeyboardButton(text=_BTN_REPORTS), KeyboardButton(text=_BTN_STATS), KeyboardButton(text=_BTN_STATUS)],
         [KeyboardButton(text=_BTN_ADD_STAFF), KeyboardButton(text=_BTN_REMOVE_STAFF)],
         [KeyboardButton(text=_BTN_ADD_ADMIN), KeyboardButton(text=_BTN_REMOVE_ADMIN)],
+        [KeyboardButton(text=_BTN_USER_INFO)],
     ]
     return ReplyKeyboardMarkup(keyboard=keyboard, resize_keyboard=True)
 
@@ -275,6 +277,7 @@ async def cmd_bosh_sahifa(message: Message):
 @dp.message(F.text.in_({
     _BTN_APK, _BTN_TRAP, _BTN_URL, _BTN_REPORTS, _BTN_STATS, _BTN_STATUS,
     _BTN_ADD_STAFF, _BTN_REMOVE_STAFF, _BTN_ADD_ADMIN, _BTN_REMOVE_ADMIN,
+    _BTN_USER_INFO,
 }))
 async def handle_menu_button(message: Message):
     """Klaviaturadagi tugmalar — mos command handler mantiqini ishga tushiradi."""
@@ -302,6 +305,8 @@ async def handle_menu_button(message: Message):
         await cmd_add_admin(message)
     elif t == _BTN_REMOVE_ADMIN:
         await cmd_remove_admin(message)
+    elif t == _BTN_USER_INFO:
+        await cmd_user_info(message)
 
 
 @dp.message(Command("reports"))
@@ -500,6 +505,81 @@ async def cmd_stats(message: Message):
     await message.answer("\n".join(lines))
 
 
+async def _get_user_info(target_id: int) -> str:
+    """ID orqali foydalanuvchi haqida yig'ilgan ma'lumotlar (Telegram + DB)."""
+    lines = [f"🆔 Foydalanuvchi ID: {target_id}", ""]
+    try:
+        chat = await bot.get_chat(target_id)
+        lines.append("📱 Telegram (bot bilan aloqa qilgan bo'lsa):")
+        lines.append(f"  Ism: {chat.first_name or ''} {chat.last_name or ''}".strip())
+        if getattr(chat, "username", None):
+            lines.append(f"  Username: @{chat.username}")
+        lines.append("")
+    except Exception as e:
+        lines.append("📱 Telegram: (ma'lumot yo'q — foydalanuvchi botga yozmagan yoki bloklagan)")
+        lines.append("")
+    conn = sqlite3.connect(str(_db_path()))
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT 1 FROM staff WHERE user_id = ?", (target_id,))
+        staff = cursor.fetchone() is not None
+        cursor.execute("SELECT 1 FROM admins WHERE user_id = ?", (target_id,))
+        admin = cursor.fetchone() is not None
+        if target_id == ADMIN_ID:
+            admin = True
+        lines.append("🔐 Tizimdagi roli:")
+        lines.append(f"  Xodim (staff): {'Ha' if staff else 'Yo\'q'}")
+        lines.append(f"  Admin: {'Ha' if admin else 'Yo\'q'}")
+        lines.append("")
+        cursor.execute("SELECT COUNT(*) FROM traps WHERE owner_id = ?", (target_id,))
+        trap_count = cursor.fetchone()[0]
+        lines.append(f"🎣 Yaratgan tuzoqlar: {trap_count} ta")
+        cursor.execute(
+            "SELECT type, detail, created_at FROM events WHERE user_id = ? ORDER BY created_at DESC LIMIT 15",
+            (target_id,),
+        )
+        events = cursor.fetchall()
+        if events:
+            lines.append("")
+            lines.append("📋 Oxirgi harakatlar (events):")
+            for etype, detail, created in events:
+                short = (detail[:40] + "…") if detail and len(detail) > 40 else (detail or "")
+                lines.append(f"  • {etype}: {short} ({created[:10] if created else ''})")
+    finally:
+        conn.close()
+    return "\n".join(lines)
+
+
+@dp.message(Command("user_info"))
+async def cmd_user_info(message: Message):
+    """ID orqali foydalanuvchi haqida ma'lumot (Telegram + staff/traps/events)."""
+    if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    parts = (message.text or "").strip().split()
+    if len(parts) < 2:
+        await message.answer(
+            "🆔 Foydalanuvchi ID orqali ma'lumot olish.\n\n"
+            "Buyruq: /user_info [Telegram_ID]\n"
+            "Misol: /user_info 123456789\n\n"
+            "Ko'rsatiladi: Telegram ism/username (agar botga yozgan bo'lsa), "
+            "xodim/admin roli, yaratgan tuzoqlar soni, oxirgi harakatlar."
+        )
+        return
+    try:
+        target_id = int(parts[1])
+    except ValueError:
+        await message.answer("❌ ID faqat raqam bo'lishi kerak (masalan 123456789).")
+        return
+    log_activity(message.from_user.id, "user_info", str(target_id))
+    wait = await message.answer("⏳ Ma'lumot yig'ilmoqda…")
+    text = await _get_user_info(target_id)
+    await wait.edit_text(text)
+
+
 # --- Tuzoq havola (Phase 3) ---
 @dp.message(Command("create_trap"))
 async def cmd_create_trap(message: Message):
@@ -596,6 +676,94 @@ async def handle_scan_url_text(message: Message):
     if len(url) > 500:
         await message.answer("❌ Havola juda uzun.")
         return
+
+    # Staff: havola APK bo'lsa (URL .apk yoki server Content-Type/Disposition) — 100 MB gacha tahlil
+    def _is_apk_url_by_path(u: str) -> bool:
+        u = u.lower().split("?")[0].rstrip("/")
+        return u.endswith(".apk")
+
+    def _url_serves_apk(u: str) -> bool:
+        """HEAD so'rovi orqali havola APK fayl berayotganini tekshirish."""
+        try:
+            import requests
+            r = requests.head(u, allow_redirects=True, timeout=10)
+            if r.status_code != 200:
+                return False
+            ct = (r.headers.get("Content-Type") or "").lower()
+            cd = (r.headers.get("Content-Disposition") or "").lower()
+            if "vnd.android.package-archive" in ct or "application/octet-stream" in ct:
+                return True
+            if "attachment" in cd and ".apk" in cd:
+                return True
+            return False
+        except Exception:
+            return False
+
+    is_apk_link = _is_apk_url_by_path(url)
+    if not is_apk_link and is_staff(message.from_user.id):
+        is_apk_link = await asyncio.to_thread(_url_serves_apk, url)
+    if is_staff(message.from_user.id) and is_apk_link:
+        if not check_rate_limit(message.from_user.id, "apk"):
+            await message.answer("⚠️ APK yuklash limiti. Iltimos 5 daqiqadan keyin urinib ko'ring.")
+            return
+        wait = await message.answer("⏳ APK yuklanmoqda va tahlil qilinmoqda…")
+        tmp_path = None
+        try:
+            import requests
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            tmp_path = UPLOAD_DIR / f"apk_url_{uuid.uuid4().hex[:12]}.apk"
+            max_bytes = MAX_APK_URL_SIZE_MB * 1024 * 1024
+
+            def download_apk():
+                r = requests.get(url, stream=True, timeout=60)
+                r.raise_for_status()
+                cl = r.headers.get("Content-Length")
+                if cl and int(cl) > max_bytes:
+                    raise ValueError(f"Fayl {int(cl) // (1024*1024)} MB — maksimum {MAX_APK_URL_SIZE_MB} MB.")
+                size = 0
+                with open(tmp_path, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=65536):
+                        if chunk:
+                            size += len(chunk)
+                            if size > max_bytes:
+                                raise ValueError(f"Fayl {MAX_APK_URL_SIZE_MB} MB dan katta.")
+                            f.write(chunk)
+                return size
+
+            size = await asyncio.to_thread(download_apk)
+            from services.apk_analyzer import analyze_apk, format_report
+            report = analyze_apk(tmp_path)
+            text_out = format_report(report)
+            log_activity(message.from_user.id, "scan_apk", f"url:{url[:60]}")
+            log_event("scan_apk", message.from_user.id, f"url:{url[:60]}")
+            reply_markup = None
+            if WEBAPP_BASE_URL and report.success:
+                from services.report_store import save_report
+                report_data = {
+                    "package": report.package,
+                    "dangerous_permissions": report.dangerous_permissions,
+                    "bot_tokens": report.bot_tokens,
+                    "chat_ids": report.chat_ids,
+                    "urls": report.urls,
+                }
+                report_id = save_report(DATA_DIR, "apk", report_data)
+                web_url = f"{WEBAPP_BASE_URL}/webapp?report={report_id}"
+                reply_markup = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="Grafik hisobot (WebApp)", web_app={"url": web_url})]
+                ])
+            await wait.edit_text(text_out, reply_markup=reply_markup)
+        except Exception as e:
+            logger.exception("APK (havola) tahlil xato")
+            await wait.edit_text(f"❌ Tahlil xato: {e!s}")
+            log_activity(message.from_user.id, "scan_apk_error", str(e))
+        finally:
+            if tmp_path and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except Exception:
+                    pass
+        return
+
     wait = await message.answer("⏳ URL tahlil qilinmoqda…")
     try:
         from services.url_scanner import scan_url, format_url_report
@@ -629,7 +797,9 @@ async def handle_scan_url_text(message: Message):
 
 
 # --- APK tahlil (Phase 2) ---
-MAX_APK_SIZE_MB = int(os.getenv("MAX_APK_SIZE_MB", "50"))
+# Telegram document: 20 MB limit (Telegram API). Havola orqali: 100 MB gacha.
+MAX_APK_SIZE_MB = int(os.getenv("MAX_APK_SIZE_MB", "20"))
+MAX_APK_URL_SIZE_MB = int(os.getenv("MAX_APK_URL_SIZE_MB", "100"))
 
 
 @dp.message(Command("scan_apk"))
@@ -643,9 +813,10 @@ async def cmd_scan_apk(message: Message):
         return
     log_activity(message.from_user.id, "cmd_scan_apk", "requested")
     await message.answer(
-        "🔍 APK tahlil: faylni document sifatida yuboring (max %d MB).\n"
-        "Tahlil: xavfli ruxsatnomalar, Bot Token, Chat ID, C2 URL lar.\n"
-        "Qisqa: shu xabardan keyin .apk faylni «document» qilib yuboring." % MAX_APK_SIZE_MB
+        "🔍 APK tahlil:\n"
+        "• Document: max %d MB (Telegram limiti). .apk ni «Fayl» qilib yuboring.\n"
+        "• Havola: max %d MB. To'g'ridan-to'g'ri .apk yuklab olinadigan havolani yuboring.\n\n"
+        "Tahlil: xavfli ruxsatnomalar, Bot Token, Chat ID, C2 URL lar." % (MAX_APK_SIZE_MB, MAX_APK_URL_SIZE_MB)
     )
 
 
