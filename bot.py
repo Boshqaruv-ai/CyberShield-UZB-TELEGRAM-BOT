@@ -518,9 +518,10 @@ async def cmd_create_trap(message: Message):
         "🎣 Tuzoq havola yaratildi. Firibgarga quyidagi havolani yuboring "
         "(«Tanishuvga kirish» — bosilganda tuzoq ochiladi):\n\n"
         f"<a href=\"{short_url}\">Tanishuvga kirish</a>\n\n"
-        "Firibgar bosganda IP, Geo va User-Agent sizga yuboriladi."
+        "Firibgar bosganda IP, Geo va User-Agent sizga yuboriladi.\n\n"
+        "💡 Havolani o'zingiz bosib tekshiring: «Tanishuvga kirish» sahifasi ochilsa va sizga «Yangi firibgar tuzoqqa tushdi!» xabari kelsa — tuzoq ishlayapti. Keyin firibgarga yuboring."
     )
-    await message.answer(text, parse_mode="HTML")
+    await message.answer(text, parse_mode="HTML", disable_web_page_preview=True)
 
 
 # --- URL skanner (Phase 4) ---
