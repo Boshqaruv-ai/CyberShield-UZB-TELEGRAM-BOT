@@ -116,13 +116,13 @@ def _valid_trap_identifier(identifier: str) -> bool:
 
 
 def _trap_landing_html() -> str:
-    """Firibgar uchun jalb qiladigan, ishonchli ko‘rinadigan tuzoq sahifasi (uchrashuv yuklanmoqda)."""
+    """Firibgar uchun jalb qiladigan tuzoq sahifasi — «Tanishuvga kirish» mavzusi."""
     return """<!DOCTYPE html>
 <html lang="uz">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sovga yuklanmoqda...</title>
+  <title>Tanishuvga kirish...</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&display=swap" rel="stylesheet">
@@ -201,9 +201,9 @@ def _trap_landing_html() -> str:
 </head>
 <body>
   <div class="card">
-    <div class="avatar">🎁</div>
-    <h1>Sovga yuklanmoqda</h1>
-    <p>Sovga tayyorlanmoqda, biroz kuting...</p>
+    <div class="avatar">👋</div>
+    <h1>Tanishuvga kirish</h1>
+    <p>Tanishuv sessiyasi yuklanmoqda, biroz kuting...</p>
     <div class="spinner"></div>
     <div class="bar"><div class="bar-fill"></div></div>
   </div>

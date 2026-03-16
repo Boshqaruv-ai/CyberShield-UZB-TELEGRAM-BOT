@@ -53,14 +53,39 @@ def _db_path():
     return DATA_DIR / "users.db"
 
 
+def _get_start_status_text() -> str:
+    """/start va Bosh sahifa da ko'rsatiladigan qisqa matn: salomlashuv + pastdagi tugmalar + funksiyalar statusi."""
+    return (
+        "🛡️ CyberShield UZ ga xush kelibsiz!\n\n"
+        "Barcha imkoniyatlar pastdagi tugmalar orqali.\n\n"
+        "✅ Hozir to'liq ishlayotgan funksiyalar: APK tahlil, Tuzoq havola, URL tekshirish, "
+        "Hisobotlar, Statistika, Status, Xodim/Admin boshqaruvi. Boshqalari ham shu asosda ishlaydi.\n\n"
+        "⏳ Agar biror funksiya ishlamasa, tez orada tuzatiladi."
+    )
+
+
+# Klaviatura tugmalari matnlari (F.text handler uchun)
+_BTN_APK = "🔍 APK tahlil"
+_BTN_TRAP = "🎣 Tuzoq havola"
+_BTN_URL = "🔗 URL tekshirish"
+_BTN_REPORTS = "📋 Hisobotlar"
+_BTN_STATS = "📊 Statistika"
+_BTN_STATUS = "📡 Status"
+_BTN_ADD_STAFF = "👤 Xodim qo'shish"
+_BTN_REMOVE_STAFF = "🗑 Xodim o'chirish"
+_BTN_ADD_ADMIN = "👑 Admin qo'shish"
+_BTN_REMOVE_ADMIN = "👑 Admin olib tashlash"
+_BTN_BOSH = "🏠 Bosh sahifa"
+
+
 def get_main_keyboard() -> ReplyKeyboardMarkup:
-    """Bosh sahifa va /start da ko'rinadigan pastdagi klaviatura (barcha buyruq tugmalari)."""
+    """Bosh sahifa va /start da ko'rinadigan pastdagi klaviatura (stikerlar bilan)."""
     keyboard = [
-        [KeyboardButton(text="/scan_apk"), KeyboardButton(text="/create_trap"), KeyboardButton(text="/scan_url")],
-        [KeyboardButton(text="/reports"), KeyboardButton(text="/stats"), KeyboardButton(text="/status")],
-        [KeyboardButton(text="/add_staff"), KeyboardButton(text="/remove_staff")],
-        [KeyboardButton(text="/add_admin"), KeyboardButton(text="/remove_admin")],
-        [KeyboardButton(text="/start")],
+        [KeyboardButton(text=_BTN_BOSH)],
+        [KeyboardButton(text=_BTN_APK), KeyboardButton(text=_BTN_TRAP), KeyboardButton(text=_BTN_URL)],
+        [KeyboardButton(text=_BTN_REPORTS), KeyboardButton(text=_BTN_STATS), KeyboardButton(text=_BTN_STATUS)],
+        [KeyboardButton(text=_BTN_ADD_STAFF), KeyboardButton(text=_BTN_REMOVE_STAFF)],
+        [KeyboardButton(text=_BTN_ADD_ADMIN), KeyboardButton(text=_BTN_REMOVE_ADMIN)],
     ]
     return ReplyKeyboardMarkup(keyboard=keyboard, resize_keyboard=True)
 
@@ -196,22 +221,52 @@ async def cmd_start(message: Message):
         return
 
     log_activity(message.from_user.id, "cmd_start", "")
-    text = (
-        "🛡️ CyberShield UZ tizimiga xush kelibsiz!\n\n"
-        "Sizda quyidagi imkoniyatlar mavjud:\n"
-        "🔍 /scan_apk - APK tahlili\n"
-        "🎣 /create_trap - Tuzoq havola\n"
-        "🔗 /scan_url - Fishing havolani tekshirish\n"
-        "📋 /reports - Hisobotlar ro'yxati (WebApp)\n"
-        "📊 /stats - Statistika\n"
-        "📡 /status - Bot holati\n"
-        "👤 /add_staff [ID] - Yangi xodim (Admin)\n"
-        "🗑 /remove_staff [ID] - Xodimni o'chirish (Admin)\n"
-        "👑 /add_admin [ID] - Yangi admin (Faqat asosiy admin)\n"
-        "👑 /remove_admin [ID] - Adminlikni olib tashlash (Faqat asosiy admin)\n\n"
-        "📖 Batafsil: docs/OPERATOR.md"
-    )
-    await message.answer(text, reply_markup=get_main_keyboard())
+    await message.answer(_get_start_status_text(), reply_markup=get_main_keyboard())
+
+
+@dp.message(F.text == _BTN_BOSH)
+async def cmd_bosh_sahifa(message: Message):
+    """Klaviaturadagi «Bosh sahifa» tugmasi — xuddi /start kabi."""
+    if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        return
+    if not check_rate_limit(message.from_user.id, "cmd"):
+        await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
+        return
+    log_activity(message.from_user.id, "cmd_bosh_sahifa", "")
+    await message.answer(_get_start_status_text(), reply_markup=get_main_keyboard())
+
+
+@dp.message(F.text.in_({
+    _BTN_APK, _BTN_TRAP, _BTN_URL, _BTN_REPORTS, _BTN_STATS, _BTN_STATUS,
+    _BTN_ADD_STAFF, _BTN_REMOVE_STAFF, _BTN_ADD_ADMIN, _BTN_REMOVE_ADMIN,
+}))
+async def handle_menu_button(message: Message):
+    """Klaviaturadagi tugmalar — mos command handler mantiqini ishga tushiradi."""
+    if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        return
+    t = message.text
+    if t == _BTN_APK:
+        await cmd_scan_apk(message)
+    elif t == _BTN_TRAP:
+        await cmd_create_trap(message)
+    elif t == _BTN_URL:
+        await cmd_scan_url(message)
+    elif t == _BTN_REPORTS:
+        await cmd_reports(message)
+    elif t == _BTN_STATS:
+        await cmd_stats(message)
+    elif t == _BTN_STATUS:
+        await cmd_status(message)
+    elif t == _BTN_ADD_STAFF:
+        await cmd_add_staff(message)
+    elif t == _BTN_REMOVE_STAFF:
+        await cmd_remove_staff(message)
+    elif t == _BTN_ADD_ADMIN:
+        await cmd_add_admin(message)
+    elif t == _BTN_REMOVE_ADMIN:
+        await cmd_remove_admin(message)
 
 
 @dp.message(Command("reports"))
@@ -435,12 +490,18 @@ async def cmd_create_trap(message: Message):
     conn.commit()
     conn.close()
     log_activity(message.from_user.id, "create_trap", trap_id)
-    url = f"{TRAP_BASE_URL}/{TRAP_PATH}/{slug}"
-    await message.answer(
-        "🎣 Tuzoq havola yaratildi. Firibgarga shu havolani yuboring:\n\n"
-        f"{url}\n\n"
+    base = TRAP_BASE_URL.strip()
+    if base and not base.startswith(("http://", "https://")):
+        base = "https://" + base
+    url = f"{base.rstrip('/')}/{TRAP_PATH}/{slug}"
+    # Havolani yashirish: chatda faqat "Tanishuvga kirish" ko'rinadi, bosilganda asl URL ochiladi
+    text = (
+        "🎣 Tuzoq havola yaratildi. Firibgarga quyidagi havolani yuboring "
+        "(chatda «Tanishuvga kirish» deb ko'rinadi, bosilganda tuzoq ochiladi):\n\n"
+        f"<a href=\"{url}\">Tanishuvga kirish</a>\n\n"
         "Firibgar bosganda IP, Geo va User-Agent sizga yuboriladi."
     )
+    await message.answer(text, parse_mode="HTML")
 
 
 # --- URL skanner (Phase 4) ---
@@ -511,6 +572,7 @@ MAX_APK_SIZE_MB = int(os.getenv("MAX_APK_SIZE_MB", "50"))
 
 @dp.message(Command("scan_apk"))
 async def cmd_scan_apk(message: Message):
+    await bot.send_chat_action(message.chat.id, "typing")
     if not is_staff(message.from_user.id):
         await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
         return
