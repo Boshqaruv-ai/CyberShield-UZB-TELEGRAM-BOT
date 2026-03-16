@@ -12,7 +12,6 @@ users.db
 sandbox
 .cursor
 docs
-scripts
 *.md
 !README.md
 Dockerfile
