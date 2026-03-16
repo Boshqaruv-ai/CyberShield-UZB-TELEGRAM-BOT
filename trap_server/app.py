@@ -13,7 +13,7 @@ from pathlib import Path
 
 import requests
 from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from services.report_store import save_report
 
@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 # trap_id: faqat hex belgilar, 1–32 ta (bot 12 ta yaratadi)
 TRAP_ID_PATTERN = re.compile(r"^[a-fA-F0-9]{1,32}$")
+# slug: qiziqarli havola (masalan sovga-42, tanishuv-777)
+SLUG_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{2,40}$")
 
 DATA_DIR = Path(os.getenv("DATA_DIR", os.getenv("TRAP_DATA_DIR", "./data")))
 BOT_TOKEN = os.getenv("BOT_TOKEN", os.getenv("API_TOKEN", ""))
@@ -55,19 +57,22 @@ def _db_path():
     return DATA_DIR / "users.db"
 
 
-def get_trap_owner(trap_id: str) -> int | None:
-    """traps jadvalidan owner_id olish."""
+def get_trap_row(identifier: str) -> tuple[int | None, str | None]:
+    """traps jadvalidan identifier (trap_id yoki slug) bo'yicha owner_id va trap_id olish. (owner_id, trap_id) yoki (None, None)."""
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         if not _db_path().exists():
-            return None
+            return None, None
         conn = sqlite3.connect(str(_db_path()))
-        row = conn.execute("SELECT owner_id FROM traps WHERE trap_id = ?", (trap_id,)).fetchone()
+        row = conn.execute(
+            "SELECT owner_id, trap_id FROM traps WHERE trap_id = ? OR slug = ?",
+            (identifier, identifier),
+        ).fetchone()
         conn.close()
-        return row[0] if row else None
+        return (row[0], row[1]) if row else (None, None)
     except Exception as e:
-        logger.exception("get_trap_owner xato trap_id=%s: %s", trap_id, e)
-        return None
+        logger.exception("get_trap_row xato identifier=%s: %s", identifier, e)
+        return None, None
 
 
 def log_trap_event(trap_id: str, detail: str):
@@ -105,11 +110,112 @@ def send_telegram(chat_id: int, text: str) -> bool:
         return False
 
 
-@app.get("/{path_prefix}/{trap_id}", response_class=PlainTextResponse)
+def _valid_trap_identifier(identifier: str) -> bool:
+    """Path segment trap_id (hex) yoki slug bo'lsa True."""
+    return bool(TRAP_ID_PATTERN.match(identifier) or SLUG_PATTERN.match(identifier))
+
+
+def _trap_landing_html() -> str:
+    """Firibgar uchun jalb qiladigan, ishonchli ko‘rinadigan tuzoq sahifasi (uchrashuv yuklanmoqda)."""
+    return """<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sovga yuklanmoqda...</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Outfit', -apple-system, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%);
+      color: #e2e8f0;
+      padding: 1rem;
+    }
+    .card {
+      max-width: 420px;
+      width: 100%;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 20px;
+      padding: 2.5rem;
+      text-align: center;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4);
+    }
+    .avatar {
+      width: 72px;
+      height: 72px;
+      margin: 0 auto 1.5rem;
+      background: linear-gradient(145deg, #3b82f6, #2563eb);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.85; transform: scale(1.02); } }
+    .spinner {
+      width: 48px;
+      height: 48px;
+      margin: 1.25rem auto;
+      border: 3px solid rgba(59, 130, 246, 0.2);
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+      letter-spacing: -0.02em;
+    }
+    p {
+      color: #94a3b8;
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+    .bar {
+      height: 4px;
+      background: rgba(59, 130, 246, 0.2);
+      border-radius: 2px;
+      margin-top: 1.75rem;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 35%;
+      background: linear-gradient(90deg, #3b82f6, #60a5fa);
+      border-radius: 2px;
+      animation: load 2s ease-in-out infinite;
+    }
+    @keyframes load { 0% { width: 20%; } 50% { width: 70%; } 100% { width: 20%; } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="avatar">🎁</div>
+    <h1>Sovga yuklanmoqda</h1>
+    <p>Sovga tayyorlanmoqda, biroz kuting...</p>
+    <div class="spinner"></div>
+    <div class="bar"><div class="bar-fill"></div></div>
+  </div>
+</body>
+</html>"""
+
+
+@app.get("/{path_prefix}/{trap_id}", response_class=HTMLResponse)
 async def trap_hit(path_prefix: str, trap_id: str, request: Request):
-    """Firibgar havolaga kirdi — ma'lumot yig'ish va bildirishnoma. path_prefix = TRAP_PATH (masalan meet, profile)."""
-    if path_prefix != TRAP_PATH or not TRAP_ID_PATTERN.match(trap_id):
-        logger.warning("trap_hit: noto'g'ri trap_id format: %s", trap_id[:50])
+    """Firibgar havolaga kirdi — ma'lumot yig'ish va bildirishnoma. path_prefix = TRAP_PATH, trap_id = hex yoki slug."""
+    if path_prefix != TRAP_PATH or not _valid_trap_identifier(trap_id):
+        logger.warning("trap_hit: noto'g'ri path: %s / %s", path_prefix, trap_id[:50])
         return PlainTextResponse("Not Found", status_code=404)
 
     forwarded = request.headers.get("x-forwarded-for")
@@ -117,8 +223,8 @@ async def trap_hit(path_prefix: str, trap_id: str, request: Request):
     if not _check_trap_rate_limit(ip):
         return PlainTextResponse("Too Many Requests", status_code=429)
 
-    owner_id = get_trap_owner(trap_id)
-    if not owner_id:
+    owner_id, resolved_trap_id = get_trap_row(trap_id)
+    if not owner_id or not resolved_trap_id:
         return PlainTextResponse("Not Found", status_code=404)
     user_agent = request.headers.get("user-agent", "")
 
@@ -134,21 +240,21 @@ async def trap_hit(path_prefix: str, trap_id: str, request: Request):
         logger.warning("Geo so'rov xato ip=%s: %s", ip, e)
 
     detail = f"IP={ip} | Geo={geo} | UA={user_agent[:80]}"
-    report_data = {"trap_id": trap_id, "ip": ip, "geo": geo, "user_agent": user_agent}
+    report_data = {"trap_id": resolved_trap_id, "ip": ip, "geo": geo, "user_agent": user_agent}
     try:
         save_report(DATA_DIR, "trap", report_data)
     except Exception as e:
         logger.exception("save_report trap xato: %s", e)
 
-    log_trap_event(trap_id, detail)
+    log_trap_event(resolved_trap_id, detail)
 
     msg = (
         "Yangi firibgar tuzoqqa tushdi!\n\n"
-        f"Trap: {trap_id}\n"
+        f"Trap: {resolved_trap_id}\n"
         f"IP: {ip}\n"
         f"Geo: {geo or '—'}\n"
         f"User-Agent: {user_agent[:200]}"
     )
     send_telegram(owner_id, msg)
 
-    return PlainTextResponse("OK", status_code=200)
+    return HTMLResponse(_trap_landing_html(), status_code=200)

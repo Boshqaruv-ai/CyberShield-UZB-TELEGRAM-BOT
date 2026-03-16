@@ -6,8 +6,10 @@ Sozlamalar: .env orqali API_TOKEN, ADMIN_ID. Docker: DATA_DIR, SANDBOX_DIR.
 import asyncio
 import logging
 import os
+import random
 import re
 import sqlite3
+import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,7 +18,13 @@ from datetime import datetime
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
 
 from services.rate_limit import check_rate_limit
 
@@ -43,6 +51,38 @@ _activity_logger: logging.Logger | None = None
 
 def _db_path():
     return DATA_DIR / "users.db"
+
+
+def get_main_keyboard() -> ReplyKeyboardMarkup:
+    """Bosh sahifa va /start da ko'rinadigan pastdagi klaviatura (barcha buyruq tugmalari)."""
+    keyboard = [
+        [KeyboardButton(text="/scan_apk"), KeyboardButton(text="/create_trap"), KeyboardButton(text="/scan_url")],
+        [KeyboardButton(text="/reports"), KeyboardButton(text="/stats"), KeyboardButton(text="/status")],
+        [KeyboardButton(text="/add_staff"), KeyboardButton(text="/remove_staff")],
+        [KeyboardButton(text="/add_admin"), KeyboardButton(text="/remove_admin")],
+        [KeyboardButton(text="/start")],
+    ]
+    return ReplyKeyboardMarkup(keyboard=keyboard, resize_keyboard=True)
+
+
+# Tuzoq havolasida ko'rinadigan "qiziqarli" slug uchun so'zlar (firibgar bosishi oson)
+_TRAP_SLUG_WORDS = (
+    "sovga", "bepul", "yutuq", "aksiya", "kupon", "top", "profil", "batafsil",
+    "yangi", "tanishuv", "video", "foto", "hisob", "xabar", "yuklab", "yopiq",
+    "maxfiy", "tezkor", "rasmiy", "tasdiq", "kiritish", "chiqish", "kabinet",
+)
+
+
+def _generate_trap_slug(conn: sqlite3.Connection) -> str:
+    """Unikal, odamga tushunarli slug generatsiya (masalan sovga-42, tanishuv-777)."""
+    for _ in range(20):
+        word = random.choice(_TRAP_SLUG_WORDS)
+        num = random.randint(10, 999)
+        slug = f"{word}-{num}"
+        exists = conn.execute("SELECT 1 FROM traps WHERE slug = ?", (slug,)).fetchone()
+        if not exists:
+            return slug
+    return uuid.uuid4().hex[:10]
 
 
 def _log_path():
@@ -171,12 +211,7 @@ async def cmd_start(message: Message):
         "👑 /remove_admin [ID] - Adminlikni olib tashlash (Faqat asosiy admin)\n\n"
         "📖 Batafsil: docs/OPERATOR.md"
     )
-    reply_markup = None
-    if WEBAPP_BASE_URL:
-        reply_markup = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📋 Hisobotlar (WebApp)", web_app={"url": f"{WEBAPP_BASE_URL}/webapp"})]
-        ])
-    await message.answer(text, reply_markup=reply_markup)
+    await message.answer(text, reply_markup=get_main_keyboard())
 
 
 @dp.message(Command("reports"))
@@ -390,17 +425,17 @@ async def cmd_create_trap(message: Message):
             "Keyin tuzoq serverni ishga tushiring (masalan: uvicorn trap_server.app:app --port 8080)."
         )
         return
-    import uuid
     trap_id = uuid.uuid4().hex[:12]
     conn = sqlite3.connect(str(_db_path()))
+    slug = _generate_trap_slug(conn)
     conn.execute(
         "INSERT INTO traps (trap_id, owner_id, slug, created_at) VALUES (?, ?, ?, ?)",
-        (trap_id, message.from_user.id, "verify", datetime.utcnow().isoformat() + "Z"),
+        (trap_id, message.from_user.id, slug, datetime.utcnow().isoformat() + "Z"),
     )
     conn.commit()
     conn.close()
     log_activity(message.from_user.id, "create_trap", trap_id)
-    url = f"{TRAP_BASE_URL}/{TRAP_PATH}/{trap_id}"
+    url = f"{TRAP_BASE_URL}/{TRAP_PATH}/{slug}"
     await message.answer(
         "🎣 Tuzoq havola yaratildi. Firibgarga shu havolani yuboring:\n\n"
         f"{url}\n\n"
@@ -496,6 +531,10 @@ async def handle_apk_document(message: Message):
         return
     doc = message.document
     if not doc.file_name or not doc.file_name.lower().endswith(".apk"):
+        await message.answer(
+            "📎 APK tahlil uchun faqat .apk faylni «Fayl» (document) sifatida yuboring. "
+            "Avval /scan_apk ni bosing, keyin .apk ni tanlang."
+        )
         return
     if not check_rate_limit(message.from_user.id, "apk"):
         await message.answer("⚠️ APK yuklash limiti. Iltimos 5 daqiqadan keyin urinib ko'ring.")

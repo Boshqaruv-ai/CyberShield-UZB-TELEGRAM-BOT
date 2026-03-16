@@ -52,27 +52,49 @@ def _get_permissions(apk_obj) -> tuple[list[str], list[str]]:
     return all_perms, dangerous
 
 
-def _get_all_dex_strings(d, dx) -> list[str]:
-    """Barcha DEX fayllardan stringlarni yig'ish (androguard versiyasiga mustaqil)."""
-    strings: list[str] = []
-    if d:
-        for dex in d:
+def _string_value(s) -> str | None:
+    """StringAnalysis / DEX string obyektidan matn olish (androguard 3 va 4)."""
+    if s is None:
+        return None
+    for attr in ("value", "get_value"):
+        if hasattr(s, attr):
             try:
-                for s in dex.get_strings():
-                    val = s.get_value() if hasattr(s, "get_value") else str(s)
-                    if val and isinstance(val, str):
-                        strings.append(val)
-            except Exception as e:
-                logger.debug("DEX get_strings xato: %s", e)
+                v = getattr(s, attr)
+                if callable(v):
+                    v = v()
+                if isinstance(v, str) and v:
+                    return v
+                if v is not None:
+                    return str(v).strip() or None
+            except Exception:
                 continue
-    if not strings and dx and hasattr(dx, "get_strings"):
+    return str(s).strip() if str(s).strip() else None
+
+
+def _get_all_dex_strings(d, dx) -> list[str]:
+    """Barcha DEX fayllardan stringlarni yig'ish (androguard 3.x va 4.x)."""
+    strings: list[str] = []
+    # Androguard 4: stringlar asosan dx (Analysis) orqali
+    if dx and hasattr(dx, "get_strings"):
         try:
             for s in dx.get_strings():
-                val = s.get_value() if hasattr(s, "get_value") else str(s)
+                val = _string_value(s)
                 if val and isinstance(val, str):
                     strings.append(val)
         except Exception as e:
             logger.debug("dx.get_strings xato: %s", e)
+    # Fallback: har bir DEX dan (androguard 3 yoki ba'zi 4 konfiguratsiyalar)
+    if not strings and d:
+        for dex in d:
+            try:
+                if hasattr(dex, "get_strings"):
+                    for s in dex.get_strings():
+                        val = _string_value(s)
+                        if val and isinstance(val, str):
+                            strings.append(val)
+            except Exception as e:
+                logger.debug("DEX get_strings xato: %s", e)
+                continue
     return strings
 
 
