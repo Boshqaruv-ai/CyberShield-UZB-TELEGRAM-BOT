@@ -12,7 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import requests
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, UploadFile, Form
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -40,6 +40,10 @@ TRAP_RATE_LIMIT_PER_MIN = int(os.getenv("TRAP_RATE_LIMIT_PER_MIN", "20"))
 TRAP_RATE_WINDOW = int(os.getenv("TRAP_RATE_LIMIT_WINDOW", "60"))
 
 _trap_hits: dict[str, list[float]] = defaultdict(list)
+
+# Maxfiy suhbat: trap_id bo'yicha xabarlar (ikki kishi bir xil havolada suhbatlashadi)
+_trap_chat_messages: dict[str, list[dict]] = defaultdict(list)
+TRAP_CHAT_MAX = 100
 
 
 def _check_trap_rate_limit(ip: str) -> bool:
@@ -223,6 +227,27 @@ def _trap_landing_html(trap_id: str) -> str:
     return fallback_html.replace("{{TRAP_ID}}", trap_id).replace("{{TRAP_PATH}}", TRAP_PATH)
 
 
+@app.get("/webapp")
+@app.get("/webapp/")
+async def webapp_stub():
+    """Agar WebApp shu serverda ishlamasa — 404 o'rniga tushunarli xabar."""
+    html = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Hisobotlar</title></head><body style="font-family:sans-serif;padding:2rem;max-width:500px;margin:0 auto;">
+    <h1>Hisobotlar (WebApp)</h1>
+    <p>Bu server faqat tuzoq havolasini qo'llab-quvvatlaydi. Hisobotlar ro'yxati va WebApp uchun <strong>webapp_server.py</strong> ni alohida ishga tushiring (yoki WEBAPP_BASE_URL ni boshqa hostga yo'naltiring).</p>
+    <p>Batafsil: <code>docs/ISHGA_TUSHIRISH_VA_TEST.md</code></p>
+    </body></html>"""
+    return HTMLResponse(html, status_code=503)
+
+
+@app.get("/api/reports")
+async def api_reports_stub():
+    """WebApp API shu serverda yo'q bo'lsa — 503 va tushunarli xabar."""
+    return JSONResponse(
+        {"error": "WebApp shu serverda sozlanmagan", "detail": "webapp_server.py ni alohida ishga tushiring"},
+        status_code=503,
+    )
+
+
 @app.get("/{path_prefix}/{trap_id}", response_class=HTMLResponse)
 async def trap_hit(path_prefix: str, trap_id: str, request: Request):
     """Firibgar havolaga kirdi — ma'lumot yig'ish va bildirishnoma. Havola vaqtincha emas: har bir kishi bosganda (firibgar boshqaga yuborgan bo'lsa ham) yangi IP/Geo yig'iladi va owner ga xabar ketadi."""
@@ -275,7 +300,11 @@ async def trap_hit(path_prefix: str, trap_id: str, request: Request):
     if trap_link:
         send_telegram(owner_id, f"🔗 Tuzoq havolasi (forward qilish uchun):\n{trap_link}")
 
-    return HTMLResponse(_trap_landing_html(trap_id), status_code=200)
+    # geolocation=() — o'chiq. camera va microphone — foydalanuvchi "Video qo'ng'iroq" bosganda ruxsat so'raladi
+    headers = {
+        "Permissions-Policy": "geolocation=()",
+    }
+    return HTMLResponse(_trap_landing_html(trap_id), status_code=200, headers=headers)
 
 
 class TrapCollectBody(BaseModel):
@@ -284,6 +313,10 @@ class TrapCollectBody(BaseModel):
     referrer: str | None = None
     time_on_page_sec: float | None = None
     form_data: dict | None = None
+    language: str | None = None
+    timezone: str | None = None
+    is_mobile: bool | None = None
+    chat_message: str | None = None
 
 
 @app.post("/api/trap_collect")
@@ -309,6 +342,14 @@ async def api_trap_collect(request: Request, body: TrapCollectBody):
         parts.append(f"Referrer: {body.referrer[:200]}")
     if body.time_on_page_sec is not None:
         parts.append(f"Sahifada vaqt: {int(body.time_on_page_sec)} s")
+    if body.language:
+        parts.append(f"Til: {body.language}")
+    if body.timezone:
+        parts.append(f"Vaqt zonasi: {body.timezone}")
+    if body.is_mobile is not None:
+        parts.append(f"Mobil: {'Ha' if body.is_mobile else \"Yo'q\"}")
+    if body.chat_message:
+        parts.append(f"Suhbat xabari: {body.chat_message[:300]}")
     if body.form_data:
         for k, v in (body.form_data or {}).items():
             if v:
@@ -321,8 +362,105 @@ async def api_trap_collect(request: Request, body: TrapCollectBody):
         report_data["form_data"] = body.form_data
     if body.time_on_page_sec is not None:
         report_data["time_on_page_sec"] = body.time_on_page_sec
+    if body.language:
+        report_data["language"] = body.language
+    if body.timezone:
+        report_data["timezone"] = body.timezone
+    if body.is_mobile is not None:
+        report_data["is_mobile"] = body.is_mobile
+    if body.chat_message:
+        report_data["chat_message"] = body.chat_message
     try:
         save_report(DATA_DIR, "trap", report_data)
     except Exception as e:
         logger.exception("save_report trap collect: %s", e)
     return JSONResponse({"ok": True})
+
+
+# --- Maxfiy suhbat: ikki kishi bir xil havolada real vaqtda yozishadi ---
+class TrapChatSendBody(BaseModel):
+    trap_id: str
+    client_id: str
+    message: str
+
+
+@app.post("/api/trap_chat_send")
+async def api_trap_chat_send(request: Request, body: TrapChatSendBody):
+    """Maxfiy suhbatda xabar yuborish. Bir xil trap_id ga kirgan boshqa foydalanuvchi ko'radi."""
+    if not body.message or not body.message.strip():
+        return JSONResponse({"ok": False, "error": "empty"}, status_code=400)
+    if not _valid_trap_identifier(body.trap_id):
+        return JSONResponse({"ok": False, "error": "invalid_trap"}, status_code=400)
+    owner_id, resolved_trap_id = get_trap_row(body.trap_id)
+    if not owner_id or not resolved_trap_id:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    forwarded = request.headers.get("x-forwarded-for")
+    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "?")
+    if not _check_trap_rate_limit(ip):
+        return JSONResponse({"ok": False, "error": "limit"}, status_code=429)
+    text = body.message.strip()[:2000]
+    import uuid as uuid_mod
+    msg_id = uuid_mod.uuid4().hex[:12]
+    ts = time.time()
+    room = _trap_chat_messages[resolved_trap_id]
+    room.append({"id": msg_id, "client_id": body.client_id, "text": text, "ts": ts})
+    if len(room) > TRAP_CHAT_MAX:
+        _trap_chat_messages[resolved_trap_id] = room[-TRAP_CHAT_MAX:]
+    send_telegram(owner_id, f"💬 Maxfiy suhbat (Trap: {resolved_trap_id})\nIP: {ip}\nXabar: {text[:200]}")
+    return JSONResponse({"ok": True, "id": msg_id})
+
+
+@app.get("/api/trap_chat_messages")
+async def api_trap_chat_messages(trap_id: str, after: str | None = None):
+    """Maxfiy suhbat xabarlarini olish (polling). after = oxirgi bilgan message id."""
+    if not _valid_trap_identifier(trap_id):
+        return JSONResponse({"ok": False, "error": "invalid_trap"}, status_code=400)
+    owner_id, resolved_trap_id = get_trap_row(trap_id)
+    if not owner_id or not resolved_trap_id:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    room = _trap_chat_messages.get(resolved_trap_id, [])
+    if after:
+        for i, m in enumerate(room):
+            if m.get("id") == after:
+                room = room[i + 1:]
+                break
+    return JSONResponse({"ok": True, "messages": room})
+
+
+@app.post("/api/trap_media_upload")
+async def api_trap_media_upload(
+    request: Request,
+    trap_id: str = Form(...),
+    file: UploadFile = None,
+):
+    """Tuzoq sahifasidan yuborilgan video/ovoz faylini qabul qilish va egasiga xabar yuborish."""
+    if not file or not file.filename:
+        return JSONResponse({"ok": False, "error": "no_file"}, status_code=400)
+    if not _valid_trap_identifier(trap_id):
+        return JSONResponse({"ok": False, "error": "invalid_trap"}, status_code=400)
+    owner_id, resolved_trap_id = get_trap_row(trap_id)
+    if not owner_id or not resolved_trap_id:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    forwarded = request.headers.get("x-forwarded-for")
+    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "?")
+    if not _check_trap_rate_limit(ip):
+        return JSONResponse({"ok": False, "error": "limit"}, status_code=429)
+    # Ruxsat etilgan kengaytmalar
+    ext = (os.path.splitext(file.filename or "")[1] or "").lower()
+    if ext not in (".webm", ".mp4", ".ogg", ".wav", ".mp3", ".m4a"):
+        ext = ".webm"
+    media_dir = os.path.join(DATA_DIR, "media")
+    os.makedirs(media_dir, exist_ok=True)
+    safe_name = f"{resolved_trap_id}_{int(time.time())}_{os.urandom(4).hex()}{ext}"
+    path = os.path.join(media_dir, safe_name)
+    try:
+        content = await file.read()
+        if len(content) > 50 * 1024 * 1024:  # 50 MB
+            return JSONResponse({"ok": False, "error": "file_too_large"}, status_code=413)
+        with open(path, "wb") as f:
+            f.write(content)
+    except Exception as e:
+        logger.exception("trap_media_upload save: %s", e)
+        return JSONResponse({"ok": False, "error": "save_failed"}, status_code=500)
+    send_telegram(owner_id, f"🎥 Media yuborildi (Trap: {resolved_trap_id})\nIP: {ip}\nFayl: {safe_name}")
+    return JSONResponse({"ok": True, "filename": safe_name})

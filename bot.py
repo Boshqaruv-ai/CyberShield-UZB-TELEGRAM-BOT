@@ -324,6 +324,14 @@ async def cmd_reports(message: Message):
     )
 
 
+def _get_command_arg(text: str, index: int = 1) -> str | None:
+    """Matndan buyruq argumentini olish (tugma matni yoki /cmd 123)."""
+    parts = (text or "").strip().split()
+    if len(parts) <= index:
+        return None
+    return parts[index].strip()
+
+
 @dp.message(Command("add_staff"))
 async def cmd_add_staff(message: Message):
     if not is_admin(message.from_user.id):
@@ -333,8 +341,17 @@ async def cmd_add_staff(message: Message):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
         return
 
+    arg = _get_command_arg(message.text)
+    if not arg or not arg.lstrip("-").isdigit():
+        await message.answer(
+            "👤 <b>Xodim qo'shish:</b> quyidagi ko'rinishda yuboring:\n"
+            "<code>/add_staff 987654321</code>\n\n"
+            "Telegram ID ni @userinfobot dan olishingiz mumkin.",
+            parse_mode="HTML",
+        )
+        return
     try:
-        new_id = int(message.text.split()[1])
+        new_id = int(arg)
         conn = sqlite3.connect(str(_db_path()))
         cursor = conn.cursor()
         cursor.execute(
@@ -347,8 +364,8 @@ async def cmd_add_staff(message: Message):
         await message.answer(f"✅ Yangi xodim (ID: {new_id}) muvaffaqiyatli qo'shildi!")
     except (IndexError, ValueError):
         await message.answer(
-            "❌ Xatolik! To'g'ri format: /add_staff [Telegram_ID]\n"
-            "Misol: /add_staff 987654321"
+            "❌ ID raqam bo'lishi kerak. Masalan: <code>/add_staff 987654321</code>",
+            parse_mode="HTML",
         )
 
 
@@ -360,8 +377,17 @@ async def cmd_remove_staff(message: Message):
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
         return
+    arg = _get_command_arg(message.text)
+    if not arg or not arg.lstrip("-").isdigit():
+        await message.answer(
+            "🗑 <b>Xodim o'chirish:</b> quyidagi ko'rinishda yuboring:\n"
+            "<code>/remove_staff 987654321</code>\n\n"
+            "O'chirilishi kerak bo'lgan foydalanuvchi ID sini kiriting.",
+            parse_mode="HTML",
+        )
+        return
     try:
-        remove_id = int(message.text.split()[1])
+        remove_id = int(arg)
         if remove_id == ADMIN_ID:
             await message.answer("❌ Asosiy adminni (ADMIN_ID) o'chirish mumkin emas.")
             return
@@ -381,8 +407,8 @@ async def cmd_remove_staff(message: Message):
             await message.answer(f"❌ ID {remove_id} ro'yxatda topilmadi.")
     except (IndexError, ValueError):
         await message.answer(
-            "❌ To'g'ri format: /remove_staff [Telegram_ID]\n"
-            "Misol: /remove_staff 987654321"
+            "❌ ID raqam bo'lishi kerak. Masalan: <code>/remove_staff 987654321</code>",
+            parse_mode="HTML",
         )
 
 
@@ -394,8 +420,16 @@ async def cmd_add_admin(message: Message):
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
         return
+    arg = _get_command_arg(message.text)
+    if not arg or not arg.lstrip("-").isdigit():
+        await message.answer(
+            "👑 <b>Admin qo'shish:</b> quyidagi ko'rinishda yuboring:\n"
+            "<code>/add_admin 987654321</code>",
+            parse_mode="HTML",
+        )
+        return
     try:
-        new_id = int(message.text.split()[1])
+        new_id = int(arg)
         conn = sqlite3.connect(str(_db_path()))
         cursor = conn.cursor()
         cursor.execute("INSERT OR IGNORE INTO admins (user_id) VALUES (?)", (new_id,))
@@ -415,8 +449,8 @@ async def cmd_add_admin(message: Message):
             await message.answer(f"✅ ID {new_id} allaqachon admin.")
     except (IndexError, ValueError):
         await message.answer(
-            "❌ To'g'ri format: /add_admin [Telegram_ID]\n"
-            "Misol: /add_admin 987654321"
+            "❌ ID raqam bo'lishi kerak. Masalan: <code>/add_admin 987654321</code>",
+            parse_mode="HTML",
         )
 
 
@@ -428,8 +462,16 @@ async def cmd_remove_admin(message: Message):
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
         return
+    arg = _get_command_arg(message.text)
+    if not arg or not arg.lstrip("-").isdigit():
+        await message.answer(
+            "👑 <b>Admin olib tashlash:</b> quyidagi ko'rinishda yuboring:\n"
+            "<code>/remove_admin 987654321</code>",
+            parse_mode="HTML",
+        )
+        return
     try:
-        remove_id = int(message.text.split()[1])
+        remove_id = int(arg)
         if remove_id == ADMIN_ID:
             await message.answer("❌ Asosiy adminni adminlikdan olib bo'lmaydi.")
             return
@@ -446,8 +488,8 @@ async def cmd_remove_admin(message: Message):
             await message.answer(f"❌ ID {remove_id} adminlar ro'yxatida topilmadi.")
     except (IndexError, ValueError):
         await message.answer(
-            "❌ To'g'ri format: /remove_admin [Telegram_ID]\n"
-            "Misol: /remove_admin 987654321"
+            "❌ ID raqam bo'lishi kerak. Masalan: <code>/remove_admin 987654321</code>",
+            parse_mode="HTML",
         )
 
 

