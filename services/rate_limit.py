@@ -6,9 +6,9 @@ import time
 from collections import defaultdict
 
 _window = int(os.getenv("RATE_LIMIT_WINDOW", "60"))
-# 0 = limit o'chiq (sukutiy). Limit kerak bo'lsa .env da RATE_LIMIT_CMD=5, RATE_LIMIT_APK=3 qo'ying
-_max_cmd = int(os.getenv("RATE_LIMIT_CMD", "0"))
-_max_apk = int(os.getenv("RATE_LIMIT_APK", "0"))
+# Sukutiy: daqiqada 30 ta buyruq, 5 ta APK. 0 = limit o'chiq (RATE_LIMIT_CMD=0).
+_max_cmd = int(os.getenv("RATE_LIMIT_CMD", "30"))
+_max_apk = int(os.getenv("RATE_LIMIT_APK", "5"))
 
 _store: dict[tuple[int, str], list[float]] = defaultdict(list)
 

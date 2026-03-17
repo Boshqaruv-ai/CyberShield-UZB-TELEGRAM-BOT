@@ -420,17 +420,20 @@ async def api_trap_chat_send(request: Request, body: TrapChatSendBody):
     if not _check_trap_rate_limit(ip):
         return JSONResponse({"ok": False, "error": "limit"}, status_code=429)
     # Qatnashchini ro'yxatga olish va botga "N kishi" xabari
-    _trap_chat_participants[resolved_trap_id].add(body.client_id)
+    client_id_safe = (body.client_id or "").strip()[:64]
+    if not re.match(r"^[a-zA-Z0-9_-]*$", client_id_safe):
+        client_id_safe = re.sub(r"[^a-zA-Z0-9_-]", "", client_id_safe)[:64] or "unknown"
+    _trap_chat_participants[resolved_trap_id].add(client_id_safe)
     _notify_participants_if_changed(owner_id, resolved_trap_id, _trap_chat_participants[resolved_trap_id])
     text = body.message.strip()[:2000]
     import uuid as uuid_mod
     msg_id = uuid_mod.uuid4().hex[:12]
     ts = time.time()
     room = _trap_chat_messages[resolved_trap_id]
-    room.append({"id": msg_id, "client_id": body.client_id, "text": text, "ts": ts})
+    room.append({"id": msg_id, "client_id": client_id_safe, "text": text, "ts": ts})
     if len(room) > TRAP_CHAT_MAX:
         _trap_chat_messages[resolved_trap_id] = room[-TRAP_CHAT_MAX:]
-    _save_trap_chat_message(resolved_trap_id, msg_id, body.client_id, text, ts)
+    _save_trap_chat_message(resolved_trap_id, msg_id, client_id_safe, text, ts)
     send_telegram(owner_id, f"💬 Maxfiy suhbat (Trap: {resolved_trap_id})\nIP: {ip}\nXabar: {text[:200]}")
     return JSONResponse({"ok": True, "id": msg_id})
 
@@ -444,7 +447,9 @@ async def api_trap_chat_messages(trap_id: str, after: str | None = None, client_
     if not owner_id or not resolved_trap_id:
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     if client_id:
-        _trap_chat_participants[resolved_trap_id].add(client_id)
+        cid_safe = (client_id or "").strip()[:64]
+        if re.match(r"^[a-zA-Z0-9_-]*$", cid_safe):
+            _trap_chat_participants[resolved_trap_id].add(cid_safe)
         _notify_participants_if_changed(owner_id, resolved_trap_id, _trap_chat_participants[resolved_trap_id])
     room = list(_trap_chat_messages.get(resolved_trap_id, []))
     room.sort(key=lambda m: m.get("ts", 0))
@@ -475,10 +480,10 @@ async def api_trap_media_upload(
     ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "?")
     if not _check_trap_rate_limit(ip):
         return JSONResponse({"ok": False, "error": "limit"}, status_code=429)
-    # Ruxsat etilgan kengaytmalar
+    # Ruxsat etilgan kengaytmalar — boshqasi rad etiladi
     ext = (os.path.splitext(file.filename or "")[1] or "").lower()
     if ext not in (".webm", ".mp4", ".ogg", ".wav", ".mp3", ".m4a"):
-        ext = ".webm"
+        return JSONResponse({"ok": False, "error": "invalid_extension"}, status_code=400)
     media_dir = os.path.join(DATA_DIR, "media")
     os.makedirs(media_dir, exist_ok=True)
     safe_name = f"{resolved_trap_id}_{int(time.time())}_{os.urandom(4).hex()}{ext}"
@@ -496,6 +501,7 @@ async def api_trap_media_upload(
     return JSONResponse({"ok": True, "filename": safe_name})
 
 
+# Muhim: bu catch-all route oxirida bo'lishi kerak — /api/* route'lari undan oldin ro'yxatda.
 @app.get("/{path_prefix}/{trap_id}", response_class=HTMLResponse)
 async def trap_hit(path_prefix: str, trap_id: str, request: Request):
     """Firibgar havolaga kirdi — ma'lumot yig'ish va bildirishnoma. Havola vaqtincha emas: har bir kishi bosganda (firibgar boshqaga yuborgan bo'lsa ham) yangi IP/Geo yig'iladi va owner ga xabar ketadi."""

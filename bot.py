@@ -514,6 +514,7 @@ async def cmd_remove_admin(message: Message):
 @dp.message(Command("status"))
 async def cmd_status(message: Message):
     if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
@@ -532,12 +533,14 @@ async def cmd_status(message: Message):
             lines.append("Oxirgi activity: (o'qish xato)")
     else:
         lines.append("Oxirgi activity: (log hali yo'q)")
+    log_activity(message.from_user.id, "cmd_status", "")
     await message.answer("\n".join(lines))
 
 
 @dp.message(Command("stats"))
 async def cmd_stats(message: Message):
     if not is_staff(message.from_user.id):
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
@@ -553,8 +556,10 @@ async def cmd_stats(message: Message):
         rows = []
     conn.close()
     if not rows:
+        log_activity(message.from_user.id, "cmd_stats", "empty")
         await message.answer("📊 Statistika (30 kun): hodisa yo'q.")
         return
+    log_activity(message.from_user.id, "cmd_stats", "")
     lines = ["📊 Statistika (oxirgi 30 kun):"]
     for t, c in rows:
         lines.append(f"  • {t}: {c}")
@@ -854,8 +859,15 @@ async def handle_scan_url_text(message: Message):
         await wait.edit_text(text_out, reply_markup=reply_markup_url)
     except Exception as e:
         logger.exception("URL tahlil xato")
-        await wait.edit_text(f"❌ Tahlil xato: {e!s}")
-        log_activity(message.from_user.id, "scan_url_error", str(e))
+        err_msg = str(e).strip() or "Noma'lum xato"
+        if "timeout" in err_msg.lower() or "timed out" in err_msg.lower():
+            user_msg = "❌ Tahlil vaqti tugadi yoki tarmoq xatosi. Havolani tekshiring va qayta urinib ko'ring."
+        elif "connection" in err_msg.lower() or "network" in err_msg.lower():
+            user_msg = "❌ Tarmoq xatosi — havolaga ulanib bo'lmadi. Domen mavjudligini tekshiring."
+        else:
+            user_msg = f"❌ Tahlil xato: {err_msg[:200]}"
+        await wait.edit_text(user_msg)
+        log_activity(message.from_user.id, "scan_url_error", err_msg[:80])
 
 
 # --- APK tahlil (Phase 2) ---
@@ -939,9 +951,9 @@ async def handle_apk_document(message: Message):
         await wait.edit_text(f"❌ Tahlil xato: {e!s}")
         log_activity(message.from_user.id, "scan_apk_error", str(e))
     finally:
-        if tmp_path:
+        if tmp_path and tmp_path.exists():
             try:
-                os.unlink(tmp_path)
+                tmp_path.unlink()
             except Exception:
                 pass
 
