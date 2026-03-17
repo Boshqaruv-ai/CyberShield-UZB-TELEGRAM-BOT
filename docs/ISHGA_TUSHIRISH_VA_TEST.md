@@ -76,6 +76,8 @@ python bot.py
 
 Muvaffaqiyatli ishga tushsa terminalda "Bot ishga tushdi..." ko'rinadi. Telegram da botga `/start` yuboring — faqat `ADMIN_ID` (yoki avval staff ga qo'shilgan foydalanuvchi) kirishi mumkin.
 
+**Eslatma:** Botni **faqat bitta joyda** (yoki bitta instance) ishga tushiring. Agar bir xil token bilan mahalliy va Railway da bir vaqtda ishga tushirsangiz, logda `TelegramConflictError: make sure that only one bot instance is running` chiqadi — bitta botni to'xtating.
+
 ### 2.2. Tuzoq backend (trap server)
 
 Tuzoq havola (`/create_trap`) ishlashi uchun trap server ham ishlashi kerak. **Yangi terminal** oching:

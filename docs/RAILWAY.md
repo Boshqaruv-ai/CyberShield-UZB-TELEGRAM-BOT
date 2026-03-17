@@ -84,6 +84,8 @@ Shundan keyin `/create_trap` havolasi shunga o‘xshash bo‘ladi:
 
 **Muhim:** Tuzoq havolasi uchun ishonchli domen — `tanishuvga-kirish-uz.up.railway.app` (Settings → Networking da shu domen ko‘rsatiladi). Agar boshqa domen (masalan `tanishuv.uz`) ishlatmoqchi bo‘lsangiz, `TRAP_BASE_URL=https://tanishuv.uz` qo‘yishingiz mumkin — lekin **o‘sha domen Railway loyihangizga (Custom Domain) ulangan bo‘lishi kerak**. Aks holda tuzoq ishlamaydi. Javob kelmasa, TRAP_BASE_URL ni `https://tanishuvga-kirish-uz.up.railway.app` qilib qo‘ying.
 
+**Bot faqat bitta instance:** Bir xil `API_TOKEN` bilan mahalliy kompyuterdagi bot va Railway dagi botni bir vaqtda ishga tushirsangiz, logda `TelegramConflictError` chiqadi. Railway da deploy qilgan bo‘lsangiz, mahalliy botni to‘xtating (yoki aksincha).
+
 ---
 
 ## 6. Tekshirish

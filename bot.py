@@ -281,7 +281,7 @@ async def cmd_start(message: Message):
 async def cmd_bosh_sahifa(message: Message):
     """Klaviaturadagi «Bosh sahifa» tugmasi — xuddi /start kabi. Rate limit yo'q."""
     if not is_staff(message.from_user.id):
-        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     log_activity(message.from_user.id, "cmd_bosh_sahifa", "")
     await message.answer(_get_start_status_text(), reply_markup=get_main_keyboard())
@@ -295,7 +295,7 @@ async def cmd_bosh_sahifa(message: Message):
 async def handle_menu_button(message: Message):
     """Klaviaturadagi tugmalar — mos command handler mantiqini ishga tushiradi."""
     if not is_staff(message.from_user.id):
-        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     t = message.text
     if t == _BTN_APK:
@@ -325,7 +325,7 @@ async def handle_menu_button(message: Message):
 @dp.message(Command("reports"))
 async def cmd_reports(message: Message):
     if not is_staff(message.from_user.id):
-        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
@@ -612,7 +612,7 @@ async def _get_user_info(target_id: int) -> str:
 async def cmd_user_info(message: Message):
     """ID orqali foydalanuvchi haqida ma'lumot (Telegram + staff/traps/events)."""
     if not is_staff(message.from_user.id):
-        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
@@ -642,7 +642,7 @@ async def cmd_user_info(message: Message):
 @dp.message(Command("create_trap"))
 async def cmd_create_trap(message: Message):
     if not is_staff(message.from_user.id):
-        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
@@ -691,7 +691,7 @@ URL_REGEX = re.compile(r"https?://[^\s]+")
 @dp.message(Command("scan_url"))
 async def cmd_scan_url(message: Message):
     if not is_staff(message.from_user.id):
-        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
@@ -868,7 +868,7 @@ MAX_APK_URL_SIZE_MB = int(os.getenv("MAX_APK_URL_SIZE_MB", "100"))
 async def cmd_scan_apk(message: Message):
     await bot.send_chat_action(message.chat.id, "typing")
     if not is_staff(message.from_user.id):
-        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.")
+        await message.answer("❌ Kirish taqiqlangan! Siz maxsus xodim emassiz.", reply_markup=get_guest_keyboard())
         return
     if not check_rate_limit(message.from_user.id, "cmd"):
         await message.answer("⚠️ Juda ko'p so'rov. Iltimos biroz kuting.")
@@ -977,15 +977,8 @@ def _schedule_backup():
 
 
 # Chap tomondagi menyu (tezkor tugmalar) — /start va asosiy buyruqlar
-MENU_COMMANDS = [
-    BotCommand(command="start", description="Bosh sahifa"),
-    BotCommand(command="scan_apk", description="APK tahlil"),
-    BotCommand(command="create_trap", description="Tuzoq havola"),
-    BotCommand(command="scan_url", description="URL tekshirish"),
-    BotCommand(command="reports", description="Hisobotlar"),
-    BotCommand(command="stats", description="Statistika"),
-    BotCommand(command="status", description="Status"),
-]
+# Global menyu — barcha foydalanuvchilar uchun bir xil; faqat xavfsiz buyruq (taqiqlanganlar uchun maxsus menyu yo'q)
+MENU_COMMANDS = [BotCommand(command="start", description="Bosh sahifa")]
 
 
 async def main():
