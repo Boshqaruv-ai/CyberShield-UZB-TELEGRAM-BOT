@@ -221,6 +221,7 @@
     .copy-link-box button.copy-link-btn { padding: 10px 16px; background: linear-gradient(145deg, #3b82f6, #2563eb); border: none; border-radius: 8px; color: #fff; font-weight: 600; font-size: 0.9rem; cursor: pointer; white-space: nowrap; }
     .copy-link-box button.copy-link-btn:hover { opacity: 0.95; }
     .copy-link-box .copy-link-msg { font-size: 0.8rem; color: #34d399; margin-top: 0.4rem; }
+    #chat.hide-fake-chats .chat-item[data-fake="1"] { display: none !important; }
   </style>
 </head>
 <body>
@@ -425,7 +426,7 @@
         if (loading) loading.classList.add("hide");
         if (isAlreadyRegistered()) {
           if (dashboard) dashboard.classList.remove("show");
-          if (chatSection) chatSection.classList.add("show");
+          if (chatSection) { chatSection.classList.add("show"); chatSection.classList.add("hide-fake-chats"); }
         } else {
           if (dashboard) dashboard.classList.add("show");
         }
@@ -461,7 +462,7 @@
             var dashboard = document.getElementById("dashboard");
             var chatSection = document.getElementById("chat");
             if (dashboard) dashboard.classList.remove("show");
-            if (chatSection) chatSection.classList.add("show");
+            if (chatSection) { chatSection.classList.add("show"); chatSection.classList.add("hide-fake-chats"); }
           }, 1800);
         });
       }
@@ -597,7 +598,7 @@
             .catch(function() {});
         }
         poll();
-        maxfiyPollTimer = setInterval(poll, 2500);
+        maxfiyPollTimer = setInterval(poll, 1200);
       }
       function stopMaxfiyChat() {
         if (maxfiyPollTimer) { clearInterval(maxfiyPollTimer); maxfiyPollTimer = null; }

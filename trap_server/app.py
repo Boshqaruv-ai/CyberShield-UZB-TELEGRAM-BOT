@@ -48,7 +48,6 @@ _trap_chat_messages: dict[str, list[dict]] = defaultdict(list)
 _trap_chat_participants: dict[str, set[str]] = defaultdict(set)
 _trap_chat_participants_notified: dict[str, int] = {}  # trap_id -> oxirgi bildirilgan son
 TRAP_CHAT_MAX = 100
-TRAP_CHAT_DIR = DATA_DIR / "trap_chat"  # xabarlarni doimiy saqlash (havolaga qaytib kirganda ham ko'rinadi)
 
 
 def _check_trap_rate_limit(ip: str) -> bool:
@@ -65,37 +64,67 @@ def _check_trap_rate_limit(ip: str) -> bool:
 app = FastAPI(title="CyberShield Trap")
 
 
-def _load_trap_chat_messages() -> None:
-    """Diskdagi trap_chat/*.json fayllarini xotiraga yuklash — server qayta ishga tushganda xabarlar saqlanadi."""
-    TRAP_CHAT_DIR.mkdir(parents=True, exist_ok=True)
-    for path in TRAP_CHAT_DIR.glob("*.json"):
-        try:
-            trap_id = path.stem
-            if not _valid_trap_identifier(trap_id):
-                continue
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, list):
-                _trap_chat_messages[trap_id] = data[-TRAP_CHAT_MAX:]
-        except Exception as e:
-            logger.warning("trap_chat load %s: %s", path, e)
+def _trap_chat_db_path():
+    return DATA_DIR / "users.db"
 
 
-def _save_trap_chat_room(resolved_trap_id: str) -> None:
-    """Bir xonaning xabarlarini diskga yozish."""
-    TRAP_CHAT_DIR.mkdir(parents=True, exist_ok=True)
-    path = TRAP_CHAT_DIR / f"{resolved_trap_id}.json"
+def _init_trap_chat_table():
+    """trap_chat_messages jadvali — xabarlar to'liq SQLite da saqlanadi, link bilan kirganlar ko'radi."""
     try:
-        room = _trap_chat_messages.get(resolved_trap_id, [])
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(room, f, ensure_ascii=False)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        db = _trap_chat_db_path()
+        conn = sqlite3.connect(str(db))
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS trap_chat_messages
+            (trap_id TEXT NOT NULL, msg_id TEXT NOT NULL, client_id TEXT, text TEXT, ts REAL,
+             PRIMARY KEY (trap_id, msg_id))"""
+        )
+        conn.commit()
+        conn.close()
     except Exception as e:
-        logger.warning("trap_chat save %s: %s", resolved_trap_id, e)
+        logger.exception("trap_chat table init: %s", e)
+
+
+def _load_trap_chat_messages() -> None:
+    """SQLite dan barcha xabarlarni yuklash — server qayta ishga tushganda ham xabarlar ko'rinadi."""
+    try:
+        if not _trap_chat_db_path().exists():
+            return
+        conn = sqlite3.connect(str(_trap_chat_db_path()))
+        rows = conn.execute(
+            "SELECT trap_id, msg_id, client_id, text, ts FROM trap_chat_messages ORDER BY trap_id, ts"
+        ).fetchall()
+        conn.close()
+        by_trap: dict[str, list[dict]] = {}
+        for trap_id, msg_id, client_id, text, ts in rows:
+            by_trap.setdefault(trap_id, []).append({
+                "id": msg_id, "client_id": client_id or "", "text": text or "", "ts": ts or 0
+            })
+        for tid, room in by_trap.items():
+            _trap_chat_messages[tid] = room[-TRAP_CHAT_MAX:]
+    except Exception as e:
+        logger.exception("trap_chat load: %s", e)
+
+
+def _save_trap_chat_message(resolved_trap_id: str, msg_id: str, client_id: str, text: str, ts: float) -> None:
+    """Bitta xabarni SQLite ga yozish — barcha link bilan kirganlar ko'radi."""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(_trap_chat_db_path()))
+        conn.execute(
+            "INSERT OR REPLACE INTO trap_chat_messages (trap_id, msg_id, client_id, text, ts) VALUES (?, ?, ?, ?, ?)",
+            (resolved_trap_id, msg_id, client_id, text, ts),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        logger.warning("trap_chat save msg %s: %s", resolved_trap_id, e)
 
 
 @app.on_event("startup")
 def _startup_load_trap_chat():
-    """Server ishga tushganda Maxfiy suhbat xabarlarini diskdan yuklash."""
+    """Server ishga tushganda jadval yaratish va xabarlarni SQLite dan yuklash."""
+    _init_trap_chat_table()
     _load_trap_chat_messages()
 
 
@@ -460,7 +489,7 @@ async def api_trap_chat_send(request: Request, body: TrapChatSendBody):
     room.append({"id": msg_id, "client_id": body.client_id, "text": text, "ts": ts})
     if len(room) > TRAP_CHAT_MAX:
         _trap_chat_messages[resolved_trap_id] = room[-TRAP_CHAT_MAX:]
-    _save_trap_chat_room(resolved_trap_id)
+    _save_trap_chat_message(resolved_trap_id, msg_id, body.client_id, text, ts)
     send_telegram(owner_id, f"💬 Maxfiy suhbat (Trap: {resolved_trap_id})\nIP: {ip}\nXabar: {text[:200]}")
     return JSONResponse({"ok": True, "id": msg_id})
 
@@ -477,12 +506,14 @@ async def api_trap_chat_messages(trap_id: str, after: str | None = None, client_
         _trap_chat_participants[resolved_trap_id].add(client_id)
         _notify_participants_if_changed(owner_id, resolved_trap_id, _trap_chat_participants[resolved_trap_id])
     room = list(_trap_chat_messages.get(resolved_trap_id, []))
+    room.sort(key=lambda m: m.get("ts", 0))
     if after:
         for i, m in enumerate(room):
             if m.get("id") == after:
                 room = room[i + 1:]
                 break
-    return JSONResponse({"ok": True, "messages": room})
+    headers = {"Cache-Control": "no-store, no-cache", "Pragma": "no-cache"}
+    return JSONResponse({"ok": True, "messages": room}, headers=headers)
 
 
 @app.post("/api/trap_media_upload")
