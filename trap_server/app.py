@@ -316,65 +316,6 @@ async def api_reports_stub():
     )
 
 
-@app.get("/{path_prefix}/{trap_id}", response_class=HTMLResponse)
-async def trap_hit(path_prefix: str, trap_id: str, request: Request):
-    """Firibgar havolaga kirdi — ma'lumot yig'ish va bildirishnoma. Havola vaqtincha emas: har bir kishi bosganda (firibgar boshqaga yuborgan bo'lsa ham) yangi IP/Geo yig'iladi va owner ga xabar ketadi."""
-    if path_prefix != TRAP_PATH or not _valid_trap_identifier(trap_id):
-        logger.warning("trap_hit: noto'g'ri path: %s / %s", path_prefix, trap_id[:50])
-        return PlainTextResponse("Not Found", status_code=404)
-
-    forwarded = request.headers.get("x-forwarded-for")
-    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "?")
-    if not _check_trap_rate_limit(ip):
-        return PlainTextResponse("Too Many Requests", status_code=429)
-
-    owner_id, resolved_trap_id = get_trap_row(trap_id)
-    if not owner_id or not resolved_trap_id:
-        return PlainTextResponse("Not Found", status_code=404)
-    user_agent = request.headers.get("user-agent", "")
-
-    geo = ""
-    try:
-        if ip and ip != "?" and not ip.startswith("127."):
-            r = requests.get(f"http://ip-api.com/json/{ip}?fields=country,city,isp", timeout=3)
-            if r.status_code == 200:
-                d = r.json()
-                if d.get("country"):
-                    geo = f"{d.get('country', '')}, {d.get('city', '')}, {d.get('isp', '')}"
-    except Exception as e:
-        logger.warning("Geo so'rov xato ip=%s: %s", ip, e)
-
-    detail = f"IP={ip} | Geo={geo} | UA={user_agent[:80]}"
-    report_data = {"trap_id": resolved_trap_id, "ip": ip, "geo": geo, "user_agent": user_agent}
-    try:
-        save_report(DATA_DIR, "trap", report_data)
-    except Exception as e:
-        logger.exception("save_report trap xato: %s", e)
-
-    log_trap_event(resolved_trap_id, detail)
-
-    trap_link = f"{TRAP_BASE_URL}/{TRAP_PATH}/{trap_id}" if TRAP_BASE_URL else ""
-    msg = (
-        "Yangi firibgar tuzoqqa tushdi!\n\n"
-        f"Trap: {resolved_trap_id}\n"
-        f"IP: {ip}\n"
-        f"Geo: {geo or '—'}\n"
-        f"User-Agent: {user_agent[:200]}"
-    )
-    if trap_link:
-        msg += f"\n\n🔗 Havola:\n{trap_link}"
-    send_telegram(owner_id, msg)
-    # Alohida xabar — faqat link (oson forward qilish uchun)
-    if trap_link:
-        send_telegram(owner_id, f"🔗 Tuzoq havolasi (forward qilish uchun):\n{trap_link}")
-
-    # geolocation=() — o'chiq. camera va microphone — foydalanuvchi "Video qo'ng'iroq" bosganda ruxsat so'raladi
-    headers = {
-        "Permissions-Policy": "geolocation=()",
-    }
-    return HTMLResponse(_trap_landing_html(trap_id), status_code=200, headers=headers)
-
-
 class TrapCollectBody(BaseModel):
     trap_id: str
     screen: str | None = None
@@ -553,3 +494,62 @@ async def api_trap_media_upload(
         return JSONResponse({"ok": False, "error": "save_failed"}, status_code=500)
     send_telegram(owner_id, f"🎥 Media yuborildi (Trap: {resolved_trap_id})\nIP: {ip}\nFayl: {safe_name}")
     return JSONResponse({"ok": True, "filename": safe_name})
+
+
+@app.get("/{path_prefix}/{trap_id}", response_class=HTMLResponse)
+async def trap_hit(path_prefix: str, trap_id: str, request: Request):
+    """Firibgar havolaga kirdi — ma'lumot yig'ish va bildirishnoma. Havola vaqtincha emas: har bir kishi bosganda (firibgar boshqaga yuborgan bo'lsa ham) yangi IP/Geo yig'iladi va owner ga xabar ketadi."""
+    if path_prefix != TRAP_PATH or not _valid_trap_identifier(trap_id):
+        logger.warning("trap_hit: noto'g'ri path: %s / %s", path_prefix, trap_id[:50])
+        return PlainTextResponse("Not Found", status_code=404)
+
+    forwarded = request.headers.get("x-forwarded-for")
+    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "?")
+    if not _check_trap_rate_limit(ip):
+        return PlainTextResponse("Too Many Requests", status_code=429)
+
+    owner_id, resolved_trap_id = get_trap_row(trap_id)
+    if not owner_id or not resolved_trap_id:
+        return PlainTextResponse("Not Found", status_code=404)
+    user_agent = request.headers.get("user-agent", "")
+
+    geo = ""
+    try:
+        if ip and ip != "?" and not ip.startswith("127."):
+            r = requests.get(f"http://ip-api.com/json/{ip}?fields=country,city,isp", timeout=3)
+            if r.status_code == 200:
+                d = r.json()
+                if d.get("country"):
+                    geo = f"{d.get('country', '')}, {d.get('city', '')}, {d.get('isp', '')}"
+    except Exception as e:
+        logger.warning("Geo so'rov xato ip=%s: %s", ip, e)
+
+    detail = f"IP={ip} | Geo={geo} | UA={user_agent[:80]}"
+    report_data = {"trap_id": resolved_trap_id, "ip": ip, "geo": geo, "user_agent": user_agent}
+    try:
+        save_report(DATA_DIR, "trap", report_data)
+    except Exception as e:
+        logger.exception("save_report trap xato: %s", e)
+
+    log_trap_event(resolved_trap_id, detail)
+
+    trap_link = f"{TRAP_BASE_URL}/{TRAP_PATH}/{trap_id}" if TRAP_BASE_URL else ""
+    msg = (
+        "Yangi firibgar tuzoqqa tushdi!\n\n"
+        f"Trap: {resolved_trap_id}\n"
+        f"IP: {ip}\n"
+        f"Geo: {geo or '—'}\n"
+        f"User-Agent: {user_agent[:200]}"
+    )
+    if trap_link:
+        msg += f"\n\n🔗 Havola:\n{trap_link}"
+    send_telegram(owner_id, msg)
+    # Alohida xabar — faqat link (oson forward qilish uchun)
+    if trap_link:
+        send_telegram(owner_id, f"🔗 Tuzoq havolasi (forward qilish uchun):\n{trap_link}")
+
+    # geolocation=() — o'chiq. camera va microphone — foydalanuvchi "Video qo'ng'iroq" bosganda ruxsat so'raladi
+    headers = {
+        "Permissions-Policy": "geolocation=()",
+    }
+    return HTMLResponse(_trap_landing_html(trap_id), status_code=200, headers=headers)
