@@ -15,7 +15,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 load_dotenv()
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
@@ -29,6 +29,24 @@ from aiogram.types import (
 )
 
 from services.rate_limit import check_rate_limit
+
+# Loyiha boshlangan vaqt (birinchi commit) — "nechi soatdan beri" hisobi uchun
+_PROJECT_START = datetime(2026, 3, 17, 4, 47, 13, tzinfo=timezone(timedelta(hours=5)))
+
+
+def _format_uptime_since_start() -> str:
+    """Loyiha boshlangan vaqtidan hozirgacha necha kun/soat o'tganini qaytaradi."""
+    uz = timezone(timedelta(hours=5))
+    now = datetime.now(uz)
+    delta = now - _PROJECT_START
+    total_sec = max(0, int(delta.total_seconds()))
+    hours = total_sec // 3600
+    days = hours // 24
+    hours = hours % 24
+    if days > 0:
+        return f"{days} kun {hours} soatdan beri dastur ustida ishlanmoqda"
+    return f"{hours} soatdan beri dastur ustida ishlanmoqda"
+
 
 # --- SOZLAMALAR (env dan) ---
 API_TOKEN = os.getenv("API_TOKEN", "")
@@ -503,6 +521,7 @@ async def cmd_status(message: Message):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     lines = []
     lines.append("Bot ishlayapti.")
+    lines.append("⏱ " + _format_uptime_since_start() + ".")
     lines.append(f"DATA_DIR: {DATA_DIR}")
     if _log_path().exists():
         try:

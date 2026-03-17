@@ -3,6 +3,7 @@ CyberShield UZ — tuzoq havola backend.
 GET /t/<trap_id>: IP, Geo, User-Agent yig'adi va owner ga Telegram orqali xabar yuboradi.
 IP bo'yicha rate limit: daqiqada N ta so'rov (DDoS himoya).
 """
+import json
 import logging
 import os
 import re
@@ -47,6 +48,7 @@ _trap_chat_messages: dict[str, list[dict]] = defaultdict(list)
 _trap_chat_participants: dict[str, set[str]] = defaultdict(set)
 _trap_chat_participants_notified: dict[str, int] = {}  # trap_id -> oxirgi bildirilgan son
 TRAP_CHAT_MAX = 100
+TRAP_CHAT_DIR = DATA_DIR / "trap_chat"  # xabarlarni doimiy saqlash (havolaga qaytib kirganda ham ko'rinadi)
 
 
 def _check_trap_rate_limit(ip: str) -> bool:
@@ -61,6 +63,40 @@ def _check_trap_rate_limit(ip: str) -> bool:
 
 
 app = FastAPI(title="CyberShield Trap")
+
+
+def _load_trap_chat_messages() -> None:
+    """Diskdagi trap_chat/*.json fayllarini xotiraga yuklash — server qayta ishga tushganda xabarlar saqlanadi."""
+    TRAP_CHAT_DIR.mkdir(parents=True, exist_ok=True)
+    for path in TRAP_CHAT_DIR.glob("*.json"):
+        try:
+            trap_id = path.stem
+            if not _valid_trap_identifier(trap_id):
+                continue
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                _trap_chat_messages[trap_id] = data[-TRAP_CHAT_MAX:]
+        except Exception as e:
+            logger.warning("trap_chat load %s: %s", path, e)
+
+
+def _save_trap_chat_room(resolved_trap_id: str) -> None:
+    """Bir xonaning xabarlarini diskga yozish."""
+    TRAP_CHAT_DIR.mkdir(parents=True, exist_ok=True)
+    path = TRAP_CHAT_DIR / f"{resolved_trap_id}.json"
+    try:
+        room = _trap_chat_messages.get(resolved_trap_id, [])
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(room, f, ensure_ascii=False)
+    except Exception as e:
+        logger.warning("trap_chat save %s: %s", resolved_trap_id, e)
+
+
+@app.on_event("startup")
+def _startup_load_trap_chat():
+    """Server ishga tushganda Maxfiy suhbat xabarlarini diskdan yuklash."""
+    _load_trap_chat_messages()
 
 
 def _db_path():
@@ -424,6 +460,7 @@ async def api_trap_chat_send(request: Request, body: TrapChatSendBody):
     room.append({"id": msg_id, "client_id": body.client_id, "text": text, "ts": ts})
     if len(room) > TRAP_CHAT_MAX:
         _trap_chat_messages[resolved_trap_id] = room[-TRAP_CHAT_MAX:]
+    _save_trap_chat_room(resolved_trap_id)
     send_telegram(owner_id, f"💬 Maxfiy suhbat (Trap: {resolved_trap_id})\nIP: {ip}\nXabar: {text[:200]}")
     return JSONResponse({"ok": True, "id": msg_id})
 

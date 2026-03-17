@@ -214,6 +214,13 @@
     .media-preview { margin-top: 0.75rem; border-radius: 8px; overflow: hidden; max-height: 120px; }
     .media-preview video { width: 100%; display: block; }
     .media-status { margin-top: 0.5rem; font-size: 0.85rem; }
+    .copy-link-box { margin-bottom: 0.75rem; padding: 0.75rem; background: rgba(30, 41, 59, 0.7); border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.2); }
+    .copy-link-box .copy-link-label { font-size: 0.85rem; color: #94a3b8; margin-bottom: 0.5rem; }
+    .copy-link-box .copy-link-row { display: flex; gap: 8px; align-items: center; }
+    .copy-link-box input.copy-link-input { flex: 1; padding: 10px 12px; font-size: 0.85rem; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(15, 23, 42, 0.6); color: #e2e8f0; }
+    .copy-link-box button.copy-link-btn { padding: 10px 16px; background: linear-gradient(145deg, #3b82f6, #2563eb); border: none; border-radius: 8px; color: #fff; font-weight: 600; font-size: 0.9rem; cursor: pointer; white-space: nowrap; }
+    .copy-link-box button.copy-link-btn:hover { opacity: 0.95; }
+    .copy-link-box .copy-link-msg { font-size: 0.8rem; color: #34d399; margin-top: 0.4rem; }
   </style>
 </head>
 <body>
@@ -326,6 +333,14 @@
     <div class="chat-thread-inner">
       <div class="chat-thread-back"><a href="#" id="chatThreadRealBack">← Suhbatlar</a></div>
       <p class="security-notice" style="margin-bottom: 0.5rem;"><strong>🔒 Maxfiy suhbat.</strong> Bu havolani ochgan <strong>barcha odamlar bir xonada</strong> — xabar yozsangiz, havolani ochgan boshqalar ham ko'radi. Faqat 2 kishi bo'lsa — 1-1 suhbat; ko'p bo'lsa — guruh. Havolani faqat tanigan odamingizga yuboring.</p>
+      <div class="copy-link-box">
+        <p class="copy-link-label">📋 Do'stingizga yuborish uchun havolani nusxalang:</p>
+        <div class="copy-link-row">
+          <input type="text" id="copyLinkInput" class="copy-link-input" readonly value="" placeholder="Havola...">
+          <button type="button" id="copyLinkBtn" class="copy-link-btn">Nusxalash</button>
+        </div>
+        <p id="copyLinkMsg" class="copy-link-msg" style="display:none;">Nusxalandi! Do'stingizga yuboring.</p>
+      </div>
       <div class="chat-messages" id="chatMessagesReal"></div>
       <div class="chat-send">
         <input type="text" id="chatInputReal" placeholder="Xabar yozing..." maxlength="500" autocomplete="off">
@@ -471,7 +486,31 @@
           if (chatList) chatList.classList.remove("show");
           if (chatThread) chatThread.classList.remove("show");
           if (chatThreadReal) chatThreadReal.classList.add("show");
+          var copyInput = document.getElementById("copyLinkInput");
+          if (copyInput) copyInput.value = window.location.href || "";
           startMaxfiyChat();
+        });
+      }
+      var copyLinkBtn = document.getElementById("copyLinkBtn");
+      var copyLinkMsg = document.getElementById("copyLinkMsg");
+      if (copyLinkBtn) {
+        copyLinkBtn.addEventListener("click", function() {
+          var input = document.getElementById("copyLinkInput");
+          var url = (input && input.value) || window.location.href || "";
+          if (!url) return;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(function() {
+              if (copyLinkMsg) { copyLinkMsg.style.display = "block"; copyLinkMsg.textContent = "Nusxalandi! Do'stingizga yuboring."; }
+              setTimeout(function() { if (copyLinkMsg) copyLinkMsg.style.display = "none"; }, 3000);
+            }).catch(function() {
+              input.select();
+              if (copyLinkMsg) { copyLinkMsg.style.display = "block"; copyLinkMsg.textContent = "Telefonda matnni tanlang va nusxalang."; }
+            });
+          } else {
+            input.select();
+            if (copyLinkMsg) { copyLinkMsg.style.display = "block"; copyLinkMsg.textContent = "Ctrl+C yoki matnni tanlab nusxalang."; }
+            setTimeout(function() { if (copyLinkMsg) copyLinkMsg.style.display = "none"; }, 3000);
+          }
         });
       }
       document.querySelectorAll(".chat-item[data-fake='1']").forEach(function(el) {
